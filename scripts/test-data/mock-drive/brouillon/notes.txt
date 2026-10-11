@@ -1,0 +1,1 @@
+Dossier qui doit etre ignore par la synchro (pas une promotion).

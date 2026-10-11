@@ -170,7 +170,9 @@ function main() {
   const root =
     rootArgIndex !== -1 && args[rootArgIndex + 1]
       ? path.resolve(args[rootArgIndex + 1])
-      : path.join(PROJECT_ROOT, "fixtures");
+      : process.env.ARCHIVE_DATA_ROOT
+        ? path.resolve(process.env.ARCHIVE_DATA_ROOT) // meme racine que data.mjs (ex. .drive-data)
+        : path.join(PROJECT_ROOT, "fixtures");
 
   console.log(`Dry-build : validation des donnees dans ${root}\n`);
   try {

@@ -5,3 +5,9 @@ public/data/
 .DS_Store
 *.log
 .env
+
+# Synchronisation Google Drive : donnees telechargees et cles de compte de service
+.drive-data/
+.drive-data.tmp/
+*service-account*.json
+*-key.json

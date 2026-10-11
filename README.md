@@ -85,28 +85,71 @@ beta, chaque dossier `[Annee]/` contient un `metadata.json` a cote du
 doute d'un onglet Google Sheet dedie aux cours plutot que d'un fichier par
 dossier — a confirmer avec l'equipe ALI quand le Sheet reel existera.
 
-## Ou brancher l'API Google Drive/Sheets plus tard
+## Google Drive : synchronisation de l'archive
 
-**Un seul fichier a modifier : `src/lib/data.mjs`.**
+Le site peut lire ses donnees depuis Google Drive. **Principe** : avant le
+build, `scripts/sync-drive.mjs` telecharge l'archive Drive dans `.drive-data/`
+avec **exactement la meme structure que `fixtures/`**. Le reste du projet ne
+change pas : `src/lib/data.mjs` lit toujours des fichiers locaux (il accepte
+deja `ARCHIVE_DATA_ROOT`), `dry-build` valide les donnees telechargees avec
+les memes regles (doublon d'ID, photo ou PDF manquant : le build s'arrete), et
+`copy-assets` copie photos et PDF. Toute la logique Drive est dans un seul
+fichier ; **aucune page n'a besoin de savoir d'ou viennent les donnees.**
 
-Toutes les pages Astro (et le dry-build) passent exclusivement par les
-fonctions exportees de ce fichier (`loadPeriods`, `loadPeriodData`,
-`loadAllCourses`) — aucune page ne touche au systeme de fichiers
-directement. Pour brancher les vraies donnees :
+### Structure attendue sur Drive
 
-1. Remplacer le corps de ces fonctions par des appels a `googleapis`
-   (Drive pour les fichiers/photos/PDF, Sheets pour les tableaux
-   etudiants/admin), en gardant exactement la meme forme de donnees en
-   sortie (memes champs).
-2. Remplacer `scripts/copy-assets.mjs` par un telechargement des fichiers
-   Drive vers `public/data/` au moment du build (au lieu d'une copie
-   depuis `fixtures/`).
-3. Le script `scripts/dry-build.mjs` devra lire depuis la meme source
-   (idealement en reutilisant `data.mjs` plutot que de dupliquer la
-   logique de lecture de fichiers — a refactoriser a ce moment-la si le
-   temps le permet).
-4. Ajouter les credentials Google (compte de service ou OAuth) en secret
-   GitHub Actions, jamais committes.
+Un dossier racine partage avec le compte de service, qui contient **un dossier
+par promotion** (nom du type `2025-2026` ; les autres dossiers sont ignores) :
+
+```
+<dossier racine>/2025-2026/
+    sheet_etudiant      Excel (.xlsx) OU Google Sheet - colonnes : Nom, Prenom, Filiere, Description, ID
+    sheet_admin         Excel (.xlsx) OU Google Sheet - colonnes : Nom, Prenom, Poste, Periode, Description
+    photo/<Filiere>/<ID>.jpg      une photo par etudiant
+    photo/<Filiere>/photo_group.png
+    cours/<Filiere>/<Cours>/<annee>/support.pdf
+    cours/<Filiere>/<Cours>/<annee>/metadata.json     {"intitule": "...", "volumeHoraire": 36}
+```
+
+Les en-tetes de colonnes sont compares sans tenir compte des accents ni de la
+casse (`Prénom` = `prenom`). Les lignes vides sont ignorees.
+
+### Mise en place (une seule fois)
+
+1. Sur <https://console.cloud.google.com/> : creer un projet, puis
+   **APIs et services > Bibliotheque > Google Drive API > Activer**.
+2. **IAM et administration > Comptes de service > Creer un compte de service**
+   (aucun role a lui donner). Ouvrir le compte > onglet **Cles > Ajouter une
+   cle > JSON** : un fichier `.json` est telecharge. **Ne jamais le committer.**
+3. Dans Drive, **partager le dossier racine** avec l'adresse e-mail du compte
+   de service (`...@...iam.gserviceaccount.com`), en **Lecteur**.
+4. Dans le depot GitHub : **Settings > Secrets and variables > Actions** :
+   - *Secret* `GOOGLE_SERVICE_ACCOUNT_JSON` = le contenu COMPLET du fichier JSON ;
+   - *Variable* `DRIVE_ROOT_FOLDER_ID` = l'id du dossier racine (la fin de son
+     URL Drive, apres `/folders/`). Le dossier de test s'appelle `ALI_Archive_Test`.
+
+Sans ces deux reglages, la CI utilise les fixtures locales, comme avant.
+
+### Commandes
+
+```bash
+# Verifier la connexion : liste ce que le script voit sur Drive (rien n'est telecharge)
+GOOGLE_SERVICE_ACCOUNT_FILE=cle.json DRIVE_ROOT_FOLDER_ID=<id> npm run check-drive
+#   PowerShell : $env:GOOGLE_SERVICE_ACCOUNT_FILE="cle.json"; $env:DRIVE_ROOT_FOLDER_ID="<id>"; npm run check-drive
+
+npm run sync-drive     # telecharge dans .drive-data/
+npm run build:drive    # synchronise, valide (dry-build) puis construit le site
+npm run test:drive     # teste le connecteur hors ligne, avec un faux serveur Drive
+```
+
+Les messages d'erreur disent quoi corriger (dossier non partage, colonne
+manquante, cle invalide...). Si la synchro echoue, l'ancien `.drive-data/` est
+conserve tel quel.
+
+> **Attention : confidentialite.** Le site est deploye sur GitHub Pages
+> **public**, et le mot de passe du portail est factice. Ne connecter Drive
+> qu'a des **donnees fictives** tant que l'hebergement prive et le SSO ne sont
+> pas en place.
 
 ## Auth : factice pour la beta, SSO reel plus tard
 
@@ -126,13 +169,18 @@ directement. Pour brancher les vraies donnees :
 
 Le workflow `.github/workflows/deploy.yml` se declenche sur push vers
 `main` ou `dev` :
-1. `npm run dry-build` (bloque le build si les fixtures sont invalides)
-2. `npm run dry-build:demo` (verifie que les 4 cas casses sont bien
+1. `npm run test:drive` (teste le connecteur Drive hors ligne)
+2. Synchronisation depuis Google Drive **si** le secret
+   `GOOGLE_SERVICE_ACCOUNT_JSON` et la variable `DRIVE_ROOT_FOLDER_ID` sont
+   definis (sinon : fixtures locales)
+3. `npm run dry-build` (bloque le build si les donnees sont invalides)
+4. `npm run dry-build:demo` (verifie que les 4 cas casses sont bien
    detectes)
-3. Copie des assets, build Astro, deploiement sur GitHub Pages
+5. Copie des assets, build Astro, deploiement sur GitHub Pages
 
 ## Ce qui reste hors scope de cette beta (rappel)
 
-- Vraie API Google Drive/Sheets (credentials pas encore disponibles)
+- Mise en service de la synchro Google Drive avec de vraies donnees (le connecteur est pret
+  et teste hors ligne ; il manque la cle de compte de service, voir plus haut)
 - Vrai SSO Google Workspace (activation admin en attente)
 - Design final de la frise/section cours (Figma en cours, separement)

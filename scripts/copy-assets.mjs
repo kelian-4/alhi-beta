@@ -4,9 +4,9 @@
 // en conservant la structure relative, pour qu'Astro puisse les servir
 // tels quels (public/ est copie tel quel dans le build final).
 //
-// En production (API Google Drive), cette etape sera remplacee par un
-// telechargement des fichiers depuis Drive vers public/data/ au moment du
-// build — le reste du site (chemins relatifs) ne change pas.
+// Avec Google Drive : `npm run sync-drive` telecharge d'abord l'archive dans
+// .drive-data/ (meme structure que fixtures/), puis cette etape copie les
+// fichiers depuis ce dossier (via ARCHIVE_DATA_ROOT).
 // =============================================================================
 
 import fs from "node:fs";
@@ -15,7 +15,11 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
-const FIXTURES_ROOT = path.join(PROJECT_ROOT, "fixtures");
+// Meme racine que data.mjs : ARCHIVE_DATA_ROOT (ex. .drive-data apres une synchro
+// Google Drive), sinon les fixtures locales.
+const FIXTURES_ROOT = process.env.ARCHIVE_DATA_ROOT
+  ? path.resolve(process.env.ARCHIVE_DATA_ROOT)
+  : path.join(PROJECT_ROOT, "fixtures");
 const PUBLIC_DATA = path.join(PROJECT_ROOT, "public", "data");
 
 function copyRecursive(src, dest, filter) {

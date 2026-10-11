@@ -30,13 +30,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Dry-build (validation des fixtures)
+      - name: Tester le connecteur Google Drive (serveur factice, sans reseau)
+        run: npm run test:drive
+
+      # Si Drive est configure (secret + variable du depot), l'archive est
+      # telechargee dans .drive-data/ et les etapes suivantes lisent ce dossier
+      # (ARCHIVE_DATA_ROOT). Sinon : fixtures locales, comme avant.
+      - name: Synchroniser l'archive depuis Google Drive (si configure)
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          DRIVE_ROOT_FOLDER_ID: ${{ vars.DRIVE_ROOT_FOLDER_ID || secrets.DRIVE_ROOT_FOLDER_ID }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_ACCOUNT_JSON" ] && [ -n "$DRIVE_ROOT_FOLDER_ID" ]; then
+            node scripts/sync-drive.mjs
+            echo "ARCHIVE_DATA_ROOT=$GITHUB_WORKSPACE/.drive-data" >> "$GITHUB_ENV"
+          else
+            echo "Google Drive non configure : utilisation des fixtures locales (beta)."
+          fi
+
+      - name: Dry-build (validation des donnees)
         run: npm run dry-build
 
       - name: Demo des cas invalides (doit reussir a les bloquer)
         run: npm run dry-build:demo
 
-      - name: Copier les assets des fixtures
+      - name: Copier les assets (photos, PDF)
         run: node scripts/copy-assets.mjs
 
       - name: Build Astro

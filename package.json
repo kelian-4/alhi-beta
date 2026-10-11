@@ -1,7 +1,7 @@
 {
   "name": "alhi-beta",
   "version": "0.1.0",
-  "description": "Archive ALI - version beta (fixtures locales, sans SSO reel)",
+  "description": "Archive ALI - fixtures locales ou synchronisation Google Drive",
   "type": "module",
   "scripts": {
     "dry-build": "node scripts/dry-build.mjs",
@@ -10,7 +10,11 @@
     "predev": "node scripts/copy-assets.mjs",
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "sync-drive": "node scripts/sync-drive.mjs",
+    "check-drive": "node scripts/sync-drive.mjs --list",
+    "build:drive": "node scripts/build-drive.mjs",
+    "test:drive": "node scripts/test-sync-drive.mjs"
   },
   "repository": {
     "type": "git",
@@ -21,6 +25,7 @@
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/newsreader": "^5.3.0",
-    "astro": "^4.16.19"
+    "astro": "^4.16.19",
+    "read-excel-file": "^9.3.12"
   }
 }
