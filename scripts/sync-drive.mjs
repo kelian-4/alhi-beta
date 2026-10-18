@@ -54,7 +54,7 @@ const PERIOD_RE = /^\d{4}-\d{4}$/;
 // compares sans accents ni casse : "Prénom" et "prenom" sont acceptes.
 const SHEET_COLUMNS = {
   sheet_etudiant: ["Nom", "Prenom", "Filiere", "Description", "ID"],
-  sheet_admin: ["Nom", "Prenom", "Poste", "Periode", "Description"],
+  sheet_admin: ["Nom", "Prenom", "Poste", "Description"],
 };
 
 export class SyncError extends Error {}
