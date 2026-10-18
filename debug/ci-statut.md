@@ -1,11 +1,11 @@
 # Statut du dernier run CI
 
 - **Verdict** : ECHEC
-- **Run** : https://github.com/kelian-4/alhi-beta/actions/runs/39091840602
+- **Run** : https://github.com/kelian-4/alhi-beta/actions/runs/39132262682
 - **Branche** : dev
-- **Commit** : d8eed4c
+- **Commit** : e25616d
 - **Declencheur** : push
-- **Date (UTC)** : 2026-10-18T02:57:09.759Z
+- **Date (UTC)** : 2026-10-18T13:36:55.676Z
 - **Resultat build / deploy** : failure / skipped
 - **Premiere etape en echec** : build / Setup Pages
 
@@ -15,17 +15,17 @@
 
 | # | Etape | Resultat | Duree |
 |---|---|---|---|
-| 1 | Set up job | success | 2 s |
-| 2 | Checkout | success | 4 s |
-| 3 | Setup Node | success | 10 s |
-| 4 | Install dependencies | success | 7 s |
-| 5 | Tester le connecteur Google Drive (serveur factice, sans reseau) | success | 1 s |
-| 6 | Tester le comportement avec des donnees incompletes (placeholders, sans reseau) | success | 0 s |
-| 7 | Synchroniser l'archive depuis Google Drive (si configure) | success | 14 s |
+| 1 | Set up job | success | 3 s |
+| 2 | Checkout | success | 6 s |
+| 3 | Setup Node | success | 8 s |
+| 4 | Install dependencies | success | 4 s |
+| 5 | Tester le connecteur Google Drive (serveur factice, sans reseau) | success | 0 s |
+| 6 | Tester le comportement avec des donnees incompletes (placeholders, sans reseau) | success | 1 s |
+| 7 | Synchroniser l'archive depuis Google Drive (si configure) | success | 7 s |
 | 8 | Dry-build (validation des donnees) | success | 0 s |
 | 9 | Demo des cas invalides (doit reussir a les bloquer) | success | 0 s |
 | 10 | Copier les assets (photos, PDF) | success | 0 s |
-| 11 | Build Astro | success | 3 s |
+| 11 | Build Astro | success | 2 s |
 | 12 | Setup Pages | failure | 1 s |
 | 13 | Upload artifact | skipped | 0 s |
 | 25 | Post Setup Node | skipped | 0 s |
@@ -42,31 +42,31 @@ Assets copies vers public/data/ pour 2 periode(s).
 shell: /usr/bin/bash -e ***0***
 env:
   ARCHIVE_DATA_ROOT: /home/runner/work/alhi-beta/alhi-beta/.drive-data
-02:56:57 [types] Generated 46ms
-02:56:57 [build] output: "static"
-02:56:57 [build] directory: /home/runner/work/alhi-beta/alhi-beta/dist/
-02:56:57 [build] Collecting build info...
-02:56:57 [build] ✓ Completed in 56ms.
-02:56:57 [build] Building static entrypoints...
-02:56:58 [vite] [32m✓ built in 1.45s[39m
-02:56:58 [build] ✓ Completed in 1.49s.
+13:36:41 [types] Generated 54ms
+13:36:41 [build] output: "static"
+13:36:41 [build] directory: /home/runner/work/alhi-beta/alhi-beta/dist/
+13:36:41 [build] Collecting build info...
+13:36:41 [build] ✓ Completed in 62ms.
+13:36:41 [build] Building static entrypoints...
+13:36:42 [vite] [32m✓ built in 1.11s[39m
+13:36:42 [build] ✓ Completed in 1.14s.
 
  generating static routes 
-02:56:58 ▶ src/pages/cours/index.astro
-02:56:58   └─ /cours/index.html (+18ms)
-02:56:58 ▶ src/pages/frise.astro
-02:56:58   └─ /frise/index.html (+3ms)
-02:56:58 ▶ src/pages/home.astro
-02:56:58   └─ /home/index.html (+2ms)
-02:56:58 ▶ src/pages/index.astro
-02:56:58   └─ /index.html (+2ms)
-02:56:58 ▶ src/pages/promo/[periode].astro
-02:56:58   ├─ /promo/2025-2026/index.html (+3ms)
-02:56:58   └─ /promo/2026-2027/index.html (+5ms)
-02:56:58 ✓ Completed in 46ms.
+13:36:42 ▶ src/pages/cours/index.astro
+13:36:42   └─ /cours/index.html (+9ms)
+13:36:42 ▶ src/pages/frise.astro
+13:36:42   └─ /frise/index.html (+2ms)
+13:36:42 ▶ src/pages/home.astro
+13:36:42   └─ /home/index.html (+1ms)
+13:36:42 ▶ src/pages/index.astro
+13:36:42   └─ /index.html (+1ms)
+13:36:42 ▶ src/pages/promo/[periode].astro
+13:36:42   ├─ /promo/2025-2026/index.html (+2ms)
+13:36:42   └─ /promo/2026-2027/index.html (+2ms)
+13:36:42 ✓ Completed in 28ms.
 
-02:56:58 [build] 6 page(s) built in 1.60s
-02:56:58 [build] Complete!
+13:36:42 [build] 6 page(s) built in 1.24s
+13:36:42 [build] Complete!
 with:
   token: ***
   enablement: false
