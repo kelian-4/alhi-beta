@@ -29,6 +29,7 @@ import {
   SyncError,
 } from "./sync-drive.mjs";
 import { MOCK_ROOT, privatePem, startMock } from "./mock-drive-server.mjs";
+import { loadEnv, parseEnv } from "./load-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = path.resolve(HERE, "..");
@@ -166,6 +167,24 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   assert.throws(() => loadCredentials({}), (e) => e instanceof SyncError && /GOOGLE_SERVICE_ACCOUNT_JSON/.test(e.message));
   assert.throws(() => loadCredentials({ GOOGLE_SERVICE_ACCOUNT_JSON: "{pas du json" }), (e) => /JSON valide/.test(e.message));
   assert.throws(() => loadCredentials({ GOOGLE_SERVICE_ACCOUNT_JSON: "{}" }), (e) => /client_email/.test(e.message));
+  const parsed = parseEnv('\uFEFF# commentaire\nexport A=1\nB="deux mots" # fin\nC=\'simple\'\r\nD=trois # note\n\nE=\n  F = 6 \nligne invalide\n');
+  assert.deepEqual(parsed, { A: "1", B: "deux mots", C: "simple", D: "trois", E: "", F: "6" });
+  const envFile = path.join(tmpDir(), ".env");
+  fs.writeFileSync(envFile, "DRIVE_ROOT_FOLDER_ID=depuis-le-env\nDRIVE_DATA_DIR=depuis-le-env\n");
+  const target = { DRIVE_DATA_DIR: "deja-defini" };
+  assert.deepEqual(loadEnv(envFile, target), ["DRIVE_ROOT_FOLDER_ID"]);
+  assert.deepEqual(target, { DRIVE_DATA_DIR: "deja-defini", DRIVE_ROOT_FOLDER_ID: "depuis-le-env" });
+  assert.deepEqual(loadEnv(path.join(path.dirname(envFile), "absent.env"), {}), []);
+  const home = fs.mkdtempSync(path.join(PROJECT, ".tmp-home-"));
+  const keyJson = JSON.stringify({ client_email: "a@b", private_key: "k" });
+  fs.writeFileSync(path.join(home, "cle.json"), keyJson);
+  const viaFile = loadCredentials({ GOOGLE_SERVICE_ACCOUNT_FILE: path.join(home, "cle.json") });
+  assert.equal(viaFile.email, "a@b");
+  const savedHome = process.env.HOME; process.env.HOME = home;
+  const viaTilde = loadCredentials({ GOOGLE_SERVICE_ACCOUNT_FILE: "~/cle.json" });
+  process.env.HOME = savedHome; fs.rmSync(home, { recursive: true, force: true });
+  assert.equal(viaTilde.email, "a@b");
+  ok("fichier .env : lu sans ecraser l'environnement ; chemin de la cle avec ~/ accepte");
   const c = loadCredentials({ GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: "a@b", private_key: "k" }) });
   assert.equal(c.tokenUri, "https://oauth2.googleapis.com/token");
   assert.equal(parseFolderId("https://drive.google.com/drive/folders/1DDs-ewn2x4GQlJVa5suBUo1Gp3mHjD9h?usp=sharing"), "1DDs-ewn2x4GQlJVa5suBUo1Gp3mHjD9h");

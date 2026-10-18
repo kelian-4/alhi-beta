@@ -11,6 +11,9 @@
 
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { loadEnv } from "./load-env.mjs";
+
+loadEnv();
 
 const dataDir = path.resolve(process.env.DRIVE_DATA_DIR || ".drive-data");
 

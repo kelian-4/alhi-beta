@@ -37,10 +37,12 @@
 // =============================================================================
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import readXlsxFile from "read-excel-file/node";
+import { loadEnv } from "./load-env.mjs";
 
 const FOLDER = "application/vnd.google-apps.folder";
 const GSHEET = "application/vnd.google-apps.spreadsheet";
@@ -80,7 +82,8 @@ export function loadCredentials(env = process.env) {
   let raw = env.GOOGLE_SERVICE_ACCOUNT_JSON;
   if (!raw && env.GOOGLE_SERVICE_ACCOUNT_FILE) {
     try {
-      raw = fs.readFileSync(path.resolve(env.GOOGLE_SERVICE_ACCOUNT_FILE), "utf8");
+      const file = env.GOOGLE_SERVICE_ACCOUNT_FILE.replace(/^~(?=[\\/]|$)/, os.homedir());
+      raw = fs.readFileSync(path.resolve(file), "utf8");
     } catch {
       throw new SyncError(`Impossible de lire GOOGLE_SERVICE_ACCOUNT_FILE (${env.GOOGLE_SERVICE_ACCOUNT_FILE}).`);
     }
@@ -366,6 +369,7 @@ export function parseFolderId(value) {
 
 async function main() {
   try {
+    loadEnv();
     const creds = loadCredentials();
     const rootId = parseFolderId(process.env.DRIVE_ROOT_FOLDER_ID);
     if (!rootId) {
