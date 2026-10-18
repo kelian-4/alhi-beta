@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// =============================================================================
-// Faux serveur Google Drive + faux point d'authentification, pour tester le
-// connecteur (scripts/sync-drive.mjs) sans reseau ni compte Google.
-// Sert le contenu de scripts/test-data/mock-drive/ comme s'il s'agissait d'un
-// Drive reel : l'arborescence envoyee sur le Drive de test.
-//
-// Utilise par `npm run test:drive`. Peut aussi tourner seul pour essayer toute
-// la chaine hors ligne :
-//   node scripts/mock-drive-server.mjs --port 8765 --sa /tmp/cle.json
-// puis, dans un autre terminal :
-//   GOOGLE_SERVICE_ACCOUNT_FILE=/tmp/cle.json DRIVE_ROOT_FOLDER_ID=ROOT \
-//   DRIVE_API_BASE=http://127.0.0.1:8765/drive/v3 npm run check-drive
-// =============================================================================
-
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -37,14 +23,13 @@ export function startMock({ pageSize = 1000, failFirstList = false, gsheets = ne
     : /\.json$/i.test(n) ? "application/json" : /\.xlsx$/i.test(n) ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/plain";
   const full = (rel) => {
     const p = path.resolve(MOCK_ROOT, rel);
-    return p.startsWith(MOCK_ROOT) ? p : null; // jamais en dehors du faux Drive
+    return p.startsWith(MOCK_ROOT) ? p : null;
   };
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const json = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
 
-    // --- point d'authentification : verifie la signature RS256 du JWT ---
     if (url.pathname === "/token" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
@@ -66,7 +51,6 @@ export function startMock({ pageSize = 1000, failFirstList = false, gsheets = ne
 
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(401, { error: { code: 401 } });
 
-    // --- listage d'un dossier (pagine) ---
     if (url.pathname === "/drive/v3/files") {
       if (failFirstList && calls.fail === 0) { calls.fail++; res.writeHead(503); res.end("busy"); return; }
       calls.list++;
@@ -82,13 +66,12 @@ export function startMock({ pageSize = 1000, failFirstList = false, gsheets = ne
         const st = fs.statSync(full(r));
         if (st.isDirectory()) return { id: idOf(r), name, mimeType: FOLDER };
         const base = name.replace(/\.xlsx$/i, "");
-        if (gsheets.has(base)) return { id: idOf(r), name: base, mimeType: GSHEET }; // Google Sheet natif
+        if (gsheets.has(base)) return { id: idOf(r), name: base, mimeType: GSHEET };
         return { id: idOf(r), name, mimeType: mime(name), size: String(st.size) };
       });
       return json(200, { files, ...(offset + pageSize < names.length ? { nextPageToken: String(offset + pageSize) } : {}) });
     }
 
-    // --- telechargement / export d'un fichier ---
     const m = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)(\/export)?$/);
     if (m) {
       const p = full(relOf(m[1]));
@@ -114,7 +97,6 @@ export function startMock({ pageSize = 1000, failFirstList = false, gsheets = ne
 }
 
 
-// --- utilisation seule : ecrit une cle de compte de service factice et ecoute ---
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
   const port = Number(arg("--port", "8765"));

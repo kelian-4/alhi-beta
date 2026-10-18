@@ -5,9 +5,6 @@ import { loadAllCourses } from "../../lib/data.mjs";
 const base = import.meta.env.BASE_URL;
 const allCourses = loadAllCourses();
 
-// On serialise les cours pour le filtrage cote client (island vanilla JS).
-// Passe par define:vars (jamais par une balise <script type="application/json">
-// avec interpolation : Astro echappe le HTML et corrompt le JSON).
 const coursesData = allCourses.map((c) => ({
   filiere: c.filiere,
   intitule: c.intitule,
@@ -49,8 +46,6 @@ const coursesData = allCourses.map((c) => ({
     var reducedMotion =
       window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Une couleur par filiere (dans l'ordre alphabetique), tiree de la
-    // palette du site : "c" = couleur pleine, "t" = teinte claire (pastille).
     var PALETTE = [
       { c: "#ad233a", t: "rgba(173, 35, 58, 0.12)" },
       { c: "#1f6f6b", t: "rgba(31, 111, 107, 0.13)" },
@@ -58,17 +53,9 @@ const coursesData = allCourses.map((c) => ({
       { c: "#3d4a8a", t: "rgba(61, 74, 138, 0.13)" },
     ];
 
-    // ---- Wheel picker (selecteur a tambour) ---------------------------
-    // Une liste verticale a defilement magnetique (scroll-snap) de 3 lignes :
-    // l'element au centre, entre les deux traits, est l'element selectionne.
-    // Un espaceur CSS d'un element de chaque cote (::before/::after) permet
-    // de centrer le premier et le dernier. L'index se deduit de
-    // scrollTop / hauteur d'element. Le gras suit le defilement en direct ;
-    // le changement n'est valide (onChange) qu'une fois le geste termine.
-    // Commandes : molette, doigt, clic sur un element, clavier, glisser souris.
     function createWheel(root, onChange) {
       var options = [];
-      var index = 0; // dernier element valide (onChange deja appele)
+      var index = 0;
       var itemH = 50;
       var settleTimer = null;
       var paintQueued = false;
@@ -84,7 +71,6 @@ const coursesData = allCourses.map((c) => ({
         if (first && first.offsetHeight) itemH = first.offsetHeight;
       }
 
-      // Met en avant l'element n (gras + couleur pleine).
       function highlight(n) {
         var items = root.children;
         for (var i = 0; i < items.length; i++) {
@@ -113,7 +99,6 @@ const coursesData = allCourses.map((c) => ({
         commit(i);
       }
 
-      // Remplace les options ; selectedValue est la valeur a selectionner.
       function setOptions(opts, selectedValue) {
         options = opts;
         root.innerHTML = "";
@@ -141,7 +126,6 @@ const coursesData = allCourses.map((c) => ({
           paintQueued = true;
           requestAnimationFrame(paint);
         }
-        // Une fois le defilement (et l'aimantation) termine, on valide l'element centre.
         clearTimeout(settleTimer);
         settleTimer = setTimeout(function () {
           commit(Math.round(root.scrollTop / itemH));
@@ -162,8 +146,6 @@ const coursesData = allCourses.map((c) => ({
         e.preventDefault();
       });
 
-      // Glisser a la souris. L'aimantation est coupee pendant le geste
-      // (sinon elle lutte contre le deplacement) puis rendue au relachement.
       root.addEventListener("pointerdown", function (e) {
         if (e.pointerType === "touch" || e.button !== 0) return;
         drag = { y: e.clientY, top: root.scrollTop };
@@ -188,7 +170,6 @@ const coursesData = allCourses.map((c) => ({
           goTo(Math.round(root.scrollTop / itemH), true);
         }
       });
-      // Un glisser ne doit pas etre pris pour un clic sur un element.
       root.addEventListener(
         "click",
         function (e) {
@@ -208,17 +189,12 @@ const coursesData = allCourses.map((c) => ({
       };
     }
 
-    // ---- Donnees -------------------------------------------------------
     function unique(list) {
       return list.filter(function (v, i) {
         return list.indexOf(v) === i;
       });
     }
 
-    // [{ name, courses: [...] }] : une entree par filiere, ses cours tries par
-    // intitule puis par promo (la plus recente d'abord). Un meme cours donne
-    // par plusieurs promos garde une carte par promo ; sa roue ajoute alors
-    // la promo au libelle pour les distinguer.
     function buildModel() {
       var names = unique(allCourses.map(function (c) { return c.filiere; })).sort(function (a, b) {
         return a.localeCompare(b, "fr");
@@ -241,7 +217,6 @@ const coursesData = allCourses.map((c) => ({
       });
     }
 
-    // ---- Rendu ---------------------------------------------------------
     function text(tag, cls, str) {
       var e = document.createElement(tag);
       if (cls) e.className = cls;
@@ -249,7 +224,6 @@ const coursesData = allCourses.map((c) => ({
       return e;
     }
 
-    // <span>avant <b>valeur</b> apres</span>, construit par le DOM.
     function metaItem(before, strong, after) {
       var s = document.createElement("span");
       if (before) s.appendChild(document.createTextNode(before));
@@ -261,14 +235,12 @@ const coursesData = allCourses.map((c) => ({
     }
 
     var model = buildModel();
-    var f = 0; // filiere selectionnee
-    var c = 0; // cours selectionne dans cette filiere
+    var f = 0;
+    var c = 0;
 
     function renderCards() {
       var color = PALETTE[f % PALETTE.length];
       resultsEl.innerHTML = "";
-      // Construction par le DOM (textContent) : un nom de cours contenant
-      // "<" ou "&" ne peut pas casser la page.
       model[f].courses.forEach(function (course, i) {
         var card = document.createElement("article");
         card.className = "cours-card" + (i === c ? " sel" : "");
@@ -299,7 +271,6 @@ const coursesData = allCourses.map((c) => ({
       });
     }
 
-    // Met en avant la carte du cours choisi dans la roue.
     function markSelected() {
       var cards = resultsEl.children;
       for (var i = 0; i < cards.length; i++) cards[i].classList.toggle("sel", i === c);
@@ -324,7 +295,6 @@ const coursesData = allCourses.map((c) => ({
       renderCards();
     });
 
-    // Cliquer une carte amene la roue "Cours" sur ce cours (hors lien PDF).
     resultsEl.addEventListener("click", function (e) {
       if (e.target.closest("a")) return;
       var card = e.target.closest(".cours-card");

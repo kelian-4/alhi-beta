@@ -1,12 +1,3 @@
-// Ecrit debug/ci-statut.md : resume lisible du run GitHub Actions en cours
-// (etapes, durees, et extrait des erreurs si une etape a echoue).
-// Execute par le job "ci-statut" de .github/workflows/deploy.yml, qui commit
-// ensuite le fichier sur la branche dev. Rien d'autre ne depend de ce script.
-//
-// Variables : GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA,
-// GITHUB_REF_NAME, GITHUB_EVENT_NAME (fournies par Actions) ;
-// RESULT_BUILD, RESULT_DEPLOY (resultats des jobs, passes par le workflow).
-
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const env = process.env;
@@ -37,8 +28,6 @@ async function getJson(path) {
   return res.json();
 }
 
-// Le journal est servi via une redirection vers une URL pre-signee ; fetch
-// retire l'en-tete Authorization lors d'une redirection vers un autre domaine.
 async function getJobLog(jobId) {
   const res = await fetch(`${API}/repos/${repo}/actions/jobs/${jobId}/logs`, {
     headers,
@@ -75,7 +64,6 @@ function duree(a, b) {
 }
 
 const jobsData = await getJson(`/repos/${repo}/actions/runs/${runId}/jobs?per_page=100`);
-// Le job "ci-statut" lui-meme est en cours : on ne l'affiche pas.
 const jobs = jobsData.jobs.filter((j) => j.name !== "ci-statut");
 
 const lignes = [];

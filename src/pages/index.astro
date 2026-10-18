@@ -29,16 +29,12 @@ const base = import.meta.env.BASE_URL;
   </div>
 
   <script define:vars={{ base }} is:inline>
-    // Auth factice — voir src/lib/fake-auth.js pour l'explication complete.
-    // Duplique ici en inline (pas de bundling JS de module externe necessaire
-    // pour une simple verif de mot de passe) pour rester simple a maintenir.
     var FAKE_PASSWORD = "ali2025beta";
 
     var form = document.getElementById("login-form");
     var input = document.getElementById("password");
     var errorEl = document.getElementById("login-error");
 
-    // Si deja "connecte", on saute direct sur home.
     if (window.sessionStorage.getItem("ali_archive_auth") === "true") {
       window.location.href = base + "/home";
     }

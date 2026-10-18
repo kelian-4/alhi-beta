@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// =============================================================================
-// Test du comportement face a des donnees INCOMPLETES, sans reseau :
-//   - synchro Drive : colonne absente, feuille introuvable, cours sans PDF
-//     (placeholder.pdf) -> avertissements, jamais d'arret ;
-//   - data.mjs      : photo manquante -> placeholder, etudiants sans filiere ou
-//     sans photos toujours presents, cours sans PDF sans lien ;
-//   - dry-build     : photos / PDF / cellules vides -> avertissements (exit 0),
-//     doublon d'ID -> blocage (exit 1).
-//
-//   npm run test:donnees
-// =============================================================================
-
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,31 +17,24 @@ const write = (file, content) => {
   fs.writeFileSync(file, content);
 };
 
-// Variables heritees de l'environnement qui fausseraient les tests.
 const cleanEnv = { ...process.env };
 delete cleanEnv.ARCHIVE_DATA_ROOT;
 
 console.log("Test des donnees incompletes\n");
 
-// ---------------------------------------------------------------------------
-// 1) Synchro Drive avec un faux client (aucun reseau)
-// ---------------------------------------------------------------------------
 {
   const FOLDER = "application/vnd.google-apps.folder";
   const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  // Feuille servie : Nom, Prenom, Filiere, Description, ID (pas de colonne Poste).
   const xlsx = fs.readFileSync(path.join(HERE, "test-data", "classic-accents.xlsx"));
   const tree = {
     ROOT: [{ id: "P", name: "2025-2026", mimeType: FOLDER }],
     P: [
       { id: "E", name: "sheet_etudiant.xlsx", mimeType: XLSX },
-      // pas de sheet_admin du tout
       { id: "CO", name: "cours", mimeType: FOLDER },
     ],
     CO: [{ id: "F", name: "Commerce", mimeType: FOLDER }],
     F: [{ id: "C", name: "Droit", mimeType: FOLDER }],
     C: [{ id: "A", name: "1", mimeType: FOLDER }],
-    // dossier de cours qui ne contient que le placeholder.pdf du Drive
     A: [{ id: "PH", name: "placeholder.pdf", mimeType: "application/pdf" }],
   };
   const client = { list: async (id) => tree[id] ?? [], download: async () => xlsx };
@@ -79,24 +60,21 @@ console.log("Test des donnees incompletes\n");
   fs.rmSync(out, { recursive: true, force: true });
 }
 
-// ---------------------------------------------------------------------------
-// 2) data.mjs + dry-build sur une racine de donnees volontairement incomplete
-// ---------------------------------------------------------------------------
 const root = tmpDir();
 const P = path.join(root, "2025-2026");
 write(
   path.join(P, "sheet_etudiant.json"),
   JSON.stringify([
     { Nom: "Ba", Prenom: "Aminata", Filiere: "Commerce", Description: "ok", ID: "Ba_Aminata" },
-    { Nom: "Sy", Prenom: "Mariam", Filiere: "Commerce", Description: "", ID: "Sy_Mariam" }, // photo manquante
-    { Nom: "Diop", Prenom: "", Filiere: "", Description: "", ID: "" }, // presque tout vide
+    { Nom: "Sy", Prenom: "Mariam", Filiere: "Commerce", Description: "", ID: "Sy_Mariam" },
+    { Nom: "Diop", Prenom: "", Filiere: "", Description: "", ID: "" },
   ])
 );
 write(path.join(P, "sheet_admin.json"), JSON.stringify([{ Nom: "Fall", Prenom: "", Poste: "", Description: "" }]));
-write(path.join(P, "photo", "Commerce", "Ba_Aminata.jpg"), "jpg"); // seule photo presente, pas de photo_group.png
+write(path.join(P, "photo", "Commerce", "Ba_Aminata.jpg"), "jpg");
 write(path.join(P, "cours", "Commerce", "Droit", "1", "support.pdf"), "%PDF-1.4");
 write(path.join(P, "cours", "Commerce", "Droit", "1", "metadata.json"), JSON.stringify({ intitule: "Droit", volumeHoraire: 20 }));
-write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-1.4"); // cours sans support.pdf
+write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-1.4");
 
 {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
@@ -142,7 +120,6 @@ write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-
 }
 
 {
-  // Doublon d'ID : le seul cas qui bloque toujours.
   const dup = tmpDir();
   write(
     path.join(dup, "2025-2026", "sheet_etudiant.json"),
@@ -156,7 +133,6 @@ write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-
   assert.match(r.stderr, /Doublon d'ID/);
   ok("dry-build : un doublon d'ID bloque toujours (code de sortie 1, message explicite)");
 
-  // Plusieurs IDs vides ne sont pas des doublons.
   const vides = tmpDir();
   write(
     path.join(vides, "2025-2026", "sheet_etudiant.json"),

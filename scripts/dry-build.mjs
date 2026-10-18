@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// =============================================================================
-// DRY-BUILD — validation de la coherence des donnees avant tout build reel.
-// -----------------------------------------------------------------------------
-// Les donnees de l'archive peuvent etre INCOMPLETES (photo, PDF, cellule vide) :
-// le site affiche alors un placeholder ou rien, et le build continue. Ces
-// manques sont listes ici en AVERTISSEMENTS, sans arreter le build.
-//
-// Seul le DOUBLON D'ID etudiant est bloquant : l'ID sert de cle (nom de la photo,
-// identifiant de la personne), deux etudiants ne peuvent pas la partager.
-// Sont aussi bloquants les problemes de structure sans lesquels il n'y a rien a
-// construire (sheet_etudiant.json absent, dossier de donnees ou promotion absent).
-//
-// Usage :
-//   node scripts/dry-build.mjs                  -> valide fixtures/ (toutes les periodes)
-//   node scripts/dry-build.mjs --root <dossier>  -> valide un dossier donne
-//   node scripts/dry-build.mjs --demo-invalid    -> rejoue fixtures/invalid/* : le
-//                                                    doublon d'ID doit bloquer, les
-//                                                    autres cas doivent avertir
-// =============================================================================
-
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,18 +6,12 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 
-// Nombre maximal de lignes d'avertissement affichees par promotion.
 const MAX_WARNINGS_SHOWN = 40;
 
 class ValidationError extends Error {}
 
 const text = (v) => String(v ?? "");
 
-/**
- * Valide une periode (un dossier [Periode]/).
- *  - leve une ValidationError pour un probleme BLOQUANT (doublon d'ID, ...) ;
- *  - sinon retourne la liste des avertissements [{ type, message }].
- */
 function validatePeriod(periodDir, periodLabel) {
   const warnings = [];
   const warn = (type, message) => warnings.push({ type, message: `[${periodLabel}] ${message}` });
@@ -50,8 +24,6 @@ function validatePeriod(periodDir, periodLabel) {
   }
   const students = JSON.parse(fs.readFileSync(etuPath, "utf-8"));
 
-  // --- BLOQUANT : doublon d'ID dans le sheet etudiant ----------------------
-  // Un ID vide n'est pas un doublon : l'etudiant aura simplement le placeholder.
   const seenIds = new Map();
   for (const s of students) {
     const id = text(s.ID);
@@ -68,7 +40,6 @@ function validatePeriod(periodDir, periodLabel) {
 
   const photoDir = path.join(periodDir, "photo");
 
-  // --- AVERTISSEMENT : etudiant sans photo individuelle -> placeholder -----
   for (const s of students) {
     const id = text(s.ID);
     const filiere = text(s.Filiere);
@@ -86,7 +57,6 @@ function validatePeriod(periodDir, periodLabel) {
     }
   }
 
-  // --- AVERTISSEMENT : filiere sans photo_group.png -> placeholder ---------
   const filieresInSheet = [...new Set(students.map((s) => text(s.Filiere)))].filter((f) => f !== "");
   for (const filiere of filieresInSheet) {
     if (!fs.existsSync(path.join(photoDir, filiere, "photo_group.png"))) {
@@ -98,7 +68,6 @@ function validatePeriod(periodDir, periodLabel) {
     }
   }
 
-  // --- AVERTISSEMENT : cours (dossier Annee) sans support.pdf -> pas de lien
   const coursesRoot = path.join(periodDir, "cours");
   if (fs.existsSync(coursesRoot)) {
     for (const filiereDir of fs.readdirSync(coursesRoot, { withFileTypes: true })) {
@@ -128,7 +97,6 @@ function validatePeriod(periodDir, periodLabel) {
   return warnings;
 }
 
-/** Affiche les avertissements d'une promotion, groupes par type. */
 function printWarnings(warnings) {
   const counts = {};
   for (const w of warnings) counts[w.type] = (counts[w.type] ?? 0) + 1;
@@ -142,10 +110,6 @@ function printWarnings(warnings) {
   }
 }
 
-/**
- * Valide toutes les periodes trouvees sous `root` (hors dossier "invalid").
- * Retourne le nombre total d'avertissements.
- */
 function validateAll(root) {
   if (!fs.existsSync(root)) {
     throw new ValidationError(`Dossier de donnees introuvable : ${root}`);
@@ -169,8 +133,6 @@ function validateAll(root) {
   return total;
 }
 
-// Comportement attendu pour chaque cas de fixtures/invalid/ :
-// "bloque" = ValidationError ; sinon le type d'avertissement qui doit apparaitre.
 const EXPECTED = {
   "doublon-id": "bloque",
   "photo-manquante": "photo",
@@ -240,7 +202,7 @@ function main() {
     rootArgIndex !== -1 && args[rootArgIndex + 1]
       ? path.resolve(args[rootArgIndex + 1])
       : process.env.ARCHIVE_DATA_ROOT
-        ? path.resolve(process.env.ARCHIVE_DATA_ROOT) // meme racine que data.mjs (ex. .drive-data)
+        ? path.resolve(process.env.ARCHIVE_DATA_ROOT)
         : path.join(PROJECT_ROOT, "fixtures");
 
   console.log(`Dry-build : validation des donnees dans ${root}\n`);

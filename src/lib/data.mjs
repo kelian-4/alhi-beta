@@ -1,50 +1,22 @@
-// =============================================================================
-// COUCHE D'ACCES AUX DONNEES ("archive")
-// -----------------------------------------------------------------------------
-// Pour la beta, ce fichier lit des fixtures locales dans /fixtures qui imitent
-// exactement l'arborescence du Google Drive decrite dans le brief.
-//
-// EN PRODUCTION : ce fichier sera le SEUL a modifier pour brancher l'API
-// Google Drive/Sheets a la place du systeme de fichiers local. Toutes les
-// pages Astro et le script de dry-build passent par les fonctions exportees
-// ici (loadPeriods, loadPeriodData, loadAllCourses) — elles ne touchent
-// jamais directement au systeme de fichiers. Remplacer le corps de ces
-// fonctions par des appels a googleapis (Drive + Sheets) suffira, sans
-// toucher au reste du site.
-// =============================================================================
-
 import fs from "node:fs";
 import path from "node:path";
 
-// Donnees incompletes : une photo absente est remplacee par ce fichier. Il est
-// copie a la racine de public/data/ par scripts/copy-assets.mjs (source :
-// assets/placeholder.png), donc servi sous ${BASE_URL}/data/placeholder.png.
 export const PLACEHOLDER_PHOTO = "placeholder.png";
-// Etudiants dont la cellule Filiere est vide : regroupes sous ce libelle.
 export const FILIERE_NON_RENSEIGNEE = "Filiere non renseignee";
 
-/**
- * Racine des donnees. En beta = dossier fixtures/.
- * En prod, cette notion de "racine" n'existera plus telle quelle : elle sera
- * remplacee par l'ID du dossier racine du Drive (variable d'env).
- */
 export function getDataRoot() {
   return process.env.ARCHIVE_DATA_ROOT
     ? path.resolve(process.env.ARCHIVE_DATA_ROOT)
     : path.resolve(process.cwd(), "fixtures");
 }
 
-/**
- * Liste les periodes (promotions) disponibles, ex: ["2023-2024", "2024-2025"].
- * Ignore le dossier "invalid" qui sert uniquement a demontrer le dry-build.
- */
 export function loadPeriods(root = getDataRoot()) {
   if (!fs.existsSync(root)) return [];
   return fs
     .readdirSync(root, { withFileTypes: true })
     .filter((d) => d.isDirectory() && d.name !== "invalid")
     .map((d) => d.name)
-    .sort(); // tri chronologique simple (format "YYYY-YYYY" trie bien en texte)
+    .sort();
 }
 
 function readJsonOrEmpty(filePath) {
@@ -53,9 +25,6 @@ function readJsonOrEmpty(filePath) {
   return JSON.parse(raw);
 }
 
-/**
- * Charge les cours d'une periode en parcourant cours/[Filiere]/[NomCours]/[Annee]/
- */
 function loadCoursesForPeriod(periodDir) {
   const coursesRoot = path.join(periodDir, "cours");
   const courses = [];
@@ -98,9 +67,6 @@ function loadCoursesForPeriod(periodDir) {
   return courses;
 }
 
-/**
- * Charge toutes les donnees d'une periode : etudiants, admins, cours, photos.
- */
 export function loadPeriodData(period, root = getDataRoot()) {
   const periodDir = path.join(root, period);
   const students = readJsonOrEmpty(path.join(periodDir, "sheet_etudiant.json"));
@@ -115,7 +81,6 @@ export function loadPeriodData(period, root = getDataRoot()) {
         .map((d) => d.name)
     : [];
 
-  // Photo manquante (fichier absent, ID ou filiere vide) -> placeholder.
   function photoPathFor(id, filiere) {
     if (!id) return PLACEHOLDER_PHOTO;
     const p = path.join(photoDir, filiere ?? "", `${id}.jpg`);
@@ -132,8 +97,6 @@ export function loadPeriodData(period, root = getDataRoot()) {
     photoPath: photoPathFor(s.ID, s.Filiere),
   }));
 
-  // Les filieres viennent de la feuille etudiants ET des dossiers photo/ : sans
-  // photos, les etudiants doivent quand meme apparaitre.
   const filiereOf = (s) => (s.Filiere ? String(s.Filiere) : FILIERE_NON_RENSEIGNEE);
   const allFilieres = [
     ...new Set([...filieres, ...studentsWithPhotos.map(filiereOf)]),
@@ -154,10 +117,6 @@ export function loadPeriodData(period, root = getDataRoot()) {
   };
 }
 
-/**
- * Agrege les cours de TOUTES les periodes pour la section Cours,
- * qui est transversale et independante des annees/promos.
- */
 export function loadAllCourses(root = getDataRoot()) {
   const periods = loadPeriods(root);
   const all = [];

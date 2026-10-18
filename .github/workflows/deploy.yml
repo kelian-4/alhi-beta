@@ -36,9 +36,6 @@ jobs:
       - name: Tester le comportement avec des donnees incompletes (placeholders, sans reseau)
         run: npm run test:donnees
 
-      # Si Drive est configure (secret + variable du depot), l'archive est
-      # telechargee dans .drive-data/ et les etapes suivantes lisent ce dossier
-      # (ARCHIVE_DATA_ROOT). Sinon : fixtures locales, comme avant.
       - name: Synchroniser l'archive depuis Google Drive (si configure)
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
@@ -82,9 +79,6 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  # Ecrit debug/ci-statut.md (etapes, durees, erreurs) et le commit sur dev, meme
-  # si le build a echoue. Jamais sur main. Un push fait avec GITHUB_TOKEN ne
-  # relance pas le workflow ; "[skip ci]" est ajoute par precaution.
   ci-statut:
     if: ${{ always() && github.ref_name == 'dev' }}
     needs: [build, deploy]

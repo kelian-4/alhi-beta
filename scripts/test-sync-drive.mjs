@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-// =============================================================================
-// Test du connecteur Google Drive (scripts/sync-drive.mjs), SANS reseau et sans
-// compte Google : un faux serveur local imite le point d'authentification et
-// l'API Drive (listage pagine, telechargement, export de Google Sheet, erreurs).
-// Les donnees servies sont dans scripts/test-data/mock-drive/ : c'est
-// l'arborescence reelle envoyee sur le Drive de test.
-//
-//   npm run test:drive
-//
-// Ce test valide la LOGIQUE du connecteur. Il ne remplace pas un essai avec une
-// vraie cle de compte de service (`npm run check-drive`).
-// =============================================================================
-
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -34,8 +21,6 @@ import { loadEnv, parseEnv } from "./load-env.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = path.resolve(HERE, "..");
 
-// ------------------------------- utilitaires ----------------------------------
-
 const sha = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "sync-drive-test-"));
 const quiet = () => {};
@@ -53,11 +38,8 @@ async function clientFor(mock) {
   return createClient({ token: await getAccessToken(creds), apiBase: mock.apiBase, retryDelayMs: 5 });
 }
 
-// ---------------------------------- tests -------------------------------------
-
 console.log("Test du connecteur Google Drive (faux serveur local)\n");
 
-// 1) Synchronisation complete : pagination forcee (2 par page) + une erreur 503 passagere
 {
   const mock = await startMock({ pageSize: 2, failFirstList: true });
   const out = tmpDir();
@@ -96,7 +78,6 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   mock.close(); fs.rmSync(out, { recursive: true, force: true });
 }
 
-// 2) Google Sheets natifs : exportes en .xlsx, meme resultat
 {
   const mock = await startMock({ gsheets: new Set(["sheet_etudiant", "sheet_admin"]) });
   const out = tmpDir();
@@ -107,7 +88,6 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   mock.close(); fs.rmSync(out, { recursive: true, force: true });
 }
 
-// 3) Un echec ne detruit pas la derniere synchro valide
 {
   const mock = await startMock();
   const out = tmpDir();
@@ -126,7 +106,6 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   mock.close(); fs.rmSync(out, { recursive: true, force: true });
 }
 
-// 4) Authentification : un JWT signe avec une autre cle est refuse
 {
   const mock = await startMock();
   const other = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
@@ -139,7 +118,6 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   mock.close();
 }
 
-// 5) Lecture des feuilles : accents, nombres, lignes vides, colonnes manquantes
 {
   const classic = fs.readFileSync(path.join(HERE, "test-data", "classic-accents.xlsx"));
   const cols = ["Nom", "Prenom", "Filiere", "Description", "ID"];
@@ -149,7 +127,6 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
     { Nom: "Ndiaye", Prenom: "Fatou", Filiere: "Commerce", Description: "", ID: "Ndiaye_Fatou" },
   ]);
   ok('en-tete "Prénom" accepte, nombre converti en texte, ligne vide ignoree');
-  // Colonne absente : pas d'erreur, cellules vides, et un avertissement precis.
   const warnings = [];
   const withMissing = await sheetToRecords(classic, "[2025-2026] sheet_etudiant.xlsx", [...cols, "Telephone"], (m) => warnings.push(m));
   assert.equal(withMissing.length, 2);
@@ -157,12 +134,10 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   assert.equal(withMissing[0].Nom, "Diop");
   assert.equal(warnings.length, 1);
   assert.ok(/Telephone/.test(warnings[0]) && /Colonnes trouvees/.test(warnings[0]));
-  // Un fichier qui n'est pas un Excel reste une vraie erreur.
   await assert.rejects(sheetToRecords(Buffer.from("pas un excel"), "x", cols), (e) => e instanceof SyncError && /illisible/.test(e.message));
   ok("colonne absente : cellules vides + avertissement ; fichier non Excel : erreur precise");
 }
 
-// 6) Configuration
 {
   assert.throws(() => loadCredentials({}), (e) => e instanceof SyncError && /GOOGLE_SERVICE_ACCOUNT_JSON/.test(e.message));
   assert.throws(() => loadCredentials({ GOOGLE_SERVICE_ACCOUNT_JSON: "{pas du json" }), (e) => /JSON valide/.test(e.message));

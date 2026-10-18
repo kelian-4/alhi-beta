@@ -1,41 +1,4 @@
 #!/usr/bin/env node
-// =============================================================================
-// Synchronise l'archive depuis Google Drive vers un dossier LOCAL qui a
-// exactement la meme structure que fixtures/ :
-//
-//   .drive-data/<periode>/sheet_etudiant.json
-//                        /sheet_admin.json
-//                        /photo/<Filiere>/<ID>.jpg  et  photo_group.png
-//                        /cours/<Filiere>/<Cours>/<annee>/support.pdf + metadata.json
-//
-// Le reste du projet (data.mjs, dry-build, copy-assets, pages Astro) n'a donc
-// pas a savoir que les donnees viennent de Drive : on lui indique simplement ce
-// dossier avec ARCHIVE_DATA_ROOT=.drive-data (fait par `npm run build:drive`
-// et par la CI). Le dry-build valide ces donnees exactement comme les fixtures.
-//
-// Structure attendue sur Drive (dossier racine partage avec le compte de service) :
-//
-//   <racine>/2024-2025/sheet_etudiant   (Excel .xlsx OU Google Sheet)
-//                      sheet_admin      (Excel .xlsx OU Google Sheet)
-//                      photo/<Filiere>/...
-//                      cours/<Filiere>/<Cours>/<annee>/...
-//
-// Usage :
-//   npm run check-drive    -> liste ce que le script voit sur Drive (rien n'est telecharge)
-//   npm run sync-drive     -> telecharge dans .drive-data/
-//   npm run build:drive    -> synchronise puis construit le site
-//
-// Configuration (variables d'environnement) :
-//   GOOGLE_SERVICE_ACCOUNT_JSON  contenu complet du fichier JSON de la cle
-//   GOOGLE_SERVICE_ACCOUNT_FILE  ... ou chemin vers ce fichier (usage local)
-//   DRIVE_ROOT_FOLDER_ID         id (ou URL) du dossier racine de l'archive
-//   DRIVE_DATA_DIR               dossier de sortie (defaut : .drive-data)
-//   DRIVE_API_BASE               URL de l'API Drive (defaut : API officielle ;
-//                                change uniquement par les tests)
-//
-// Aucune dependance Google : l'authentification (JWT RS256) utilise node:crypto.
-// =============================================================================
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,8 +15,6 @@ const DEFAULT_API = "https://www.googleapis.com/drive/v3";
 const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
 const PERIOD_RE = /^\d{4}-\d{4}$/;
 
-// Colonnes attendues dans chaque feuille (voir README). Les en-tetes sont
-// compares sans accents ni casse : "Prénom" et "prenom" sont acceptes.
 const SHEET_COLUMNS = {
   sheet_etudiant: ["Nom", "Prenom", "Filiere", "Description", "ID"],
   sheet_admin: ["Nom", "Prenom", "Poste", "Description"],
@@ -66,17 +27,12 @@ const norm = (s) =>
   String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 const stripExt = (name) => name.replace(/\.(xlsx|xls)$/i, "");
 
-// Un nom venant de Drive ne doit jamais pouvoir sortir du dossier de sortie.
 function safeName(name) {
   if (!name || name === "." || name === ".." || /[\\/\0]/.test(name)) {
     throw new SyncError(`Nom de fichier ou de dossier non supporte sur Drive : "${name}"`);
   }
   return name;
 }
-
-// ---------------------------------------------------------------------------
-// Authentification : compte de service -> jeton d'acces (JWT RS256, sans lib)
-// ---------------------------------------------------------------------------
 
 export function loadCredentials(env = process.env) {
   let raw = env.GOOGLE_SERVICE_ACCOUNT_JSON;
@@ -135,10 +91,6 @@ export async function getAccessToken(creds) {
   return body.access_token;
 }
 
-// ---------------------------------------------------------------------------
-// Client Drive minimal (lecture seule) : lister un dossier, telecharger un fichier
-// ---------------------------------------------------------------------------
-
 export function createClient({ token, apiBase = DEFAULT_API, retryDelayMs = 400 }) {
   async function request(url, { binary = false, what = "" } = {}) {
     for (let attempt = 1; ; attempt++) {
@@ -184,7 +136,6 @@ export function createClient({ token, apiBase = DEFAULT_API, retryDelayMs = 400 
       return files;
     },
 
-    // Les Google Sheets natifs n'ont pas de contenu binaire : on les exporte en .xlsx.
     async download(file) {
       const url =
         file.mimeType === GSHEET
@@ -195,7 +146,6 @@ export function createClient({ token, apiBase = DEFAULT_API, retryDelayMs = 400 
   };
 }
 
-// Petit pool de telechargements en parallele (4 a la fois).
 async function mapLimit(items, limit, fn) {
   const queue = [...items];
   const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
@@ -203,10 +153,6 @@ async function mapLimit(items, limit, fn) {
   });
   await Promise.all(workers);
 }
-
-// ---------------------------------------------------------------------------
-// Feuilles Excel / Google Sheets -> JSON (meme format que fixtures/*/sheet_*.json)
-// ---------------------------------------------------------------------------
 
 export async function sheetToRecords(buffer, label, columns, warn = () => {}) {
   let sheets;
@@ -221,8 +167,6 @@ export async function sheetToRecords(buffer, label, columns, warn = () => {}) {
     return [];
   }
 
-  // Donnees incompletes : une colonne absente n'arrete pas la synchro, ses
-  // cellules sont simplement vides (le site n'affiche rien a cet endroit).
   const header = rows[0].map(norm);
   const index = columns.map((c) => header.indexOf(norm(c)));
   const missing = columns.filter((_, i) => index[i] === -1);
@@ -236,12 +180,8 @@ export async function sheetToRecords(buffer, label, columns, warn = () => {}) {
   return rows
     .slice(1)
     .map((r) => Object.fromEntries(columns.map((c, i) => [c, cell(r[index[i]])])))
-    .filter((rec) => Object.values(rec).some((v) => v !== "")); // ignore les lignes vides
+    .filter((rec) => Object.values(rec).some((v) => v !== ""));
 }
-
-// ---------------------------------------------------------------------------
-// Parcours d'une promotion
-// ---------------------------------------------------------------------------
 
 const isFolder = (f) => f.mimeType === FOLDER;
 const folderNamed = (items, name) => items.find((f) => isFolder(f) && norm(f.name) === name);
@@ -251,7 +191,6 @@ async function syncPeriod(client, period, dir, log) {
   const stats = { period: period.name, students: 0, admins: 0, photos: 0, courses: 0, pdfs: 0 };
   fs.mkdirSync(dir, { recursive: true });
 
-  // 1) Feuilles etudiants / direction
   for (const [sheetName, columns] of Object.entries(SHEET_COLUMNS)) {
     const file = items.find((f) => !isFolder(f) && norm(stripExt(f.name)) === sheetName);
     if (!file) {
@@ -273,7 +212,6 @@ async function syncPeriod(client, period, dir, log) {
     else stats.admins = records.length;
   }
 
-  // 2) Photos : photo/<Filiere>/<ID>.jpg et photo_group.png
   const photoDir = folderNamed(items, "photo");
   if (!photoDir) {
     log(`   ! [${period.name}] pas de dossier "photo" (le site utilisera le placeholder pour les photos)`);
@@ -289,7 +227,6 @@ async function syncPeriod(client, period, dir, log) {
     }
   }
 
-  // 3) Cours : cours/<Filiere>/<Cours>/<annee>/support.pdf + metadata.json
   const coursDir = folderNamed(items, "cours");
   if (coursDir) {
     for (const fil of (await client.list(coursDir.id)).filter(isFolder)) {
@@ -312,11 +249,6 @@ async function syncPeriod(client, period, dir, log) {
   return stats;
 }
 
-/**
- * Telecharge toute l'archive dans `outDir`. Ecrit d'abord dans un dossier
- * temporaire puis le substitue : en cas d'erreur en cours de route, l'ancien
- * contenu de `outDir` n'est pas touche.
- */
 export async function syncDrive({ client, rootId, outDir, log = console.log }) {
   const tmp = `${outDir}.tmp`;
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -349,7 +281,6 @@ export async function syncDrive({ client, rootId, outDir, log = console.log }) {
   }
 }
 
-/** Affiche l'arborescence vue sur Drive (sans rien telecharger). */
 export async function printTree(client, rootId, log = console.log, depth = 0, maxDepth = 6) {
   for (const f of await client.list(rootId)) {
     const size = f.size ? `  (${f.size} o)` : "";
@@ -357,10 +288,6 @@ export async function printTree(client, rootId, log = console.log, depth = 0, ma
     if (isFolder(f) && depth < maxDepth) await printTree(client, f.id, log, depth + 1, maxDepth);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Ligne de commande
-// ---------------------------------------------------------------------------
 
 export function parseFolderId(value) {
   const m = String(value ?? "").match(/folders\/([A-Za-z0-9_-]+)/);

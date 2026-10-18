@@ -47,24 +47,11 @@ const periodsData = periods.map((period) => {
       return e;
     }
 
-    // ---- Modele de l'arbre -------------------------------------------
-    // Chaque noeud est un objet { el, pill, row, kids, open } :
-    //   el   : l'element a inserer dans le DOM (colonne pill + rangee)
-    //   pill : l'element dont on mesure la position pour tracer les traits
-    //   row  : la rangee qui contient les enfants (null pour une personne)
-    //   kids : la liste EXPLICITE des noeuds enfants
-    // Les traits sont tires de cette liste, jamais deduits de la forme du
-    // DOM : une rangee de plus ou de moins dans le HTML ne peut plus
-    // casser les liens (c'etait la cause du bug "un seul trait pour deux
-    // filieres", un div.tree-row s'etait glisse entre parent et enfants).
-
     function addKid(node, kid) {
       node.row.appendChild(kid.el);
       node.kids.push(kid);
     }
 
-    // Branche generique : une pill cliquable + une rangee d'enfants
-    // construite paresseusement au premier clic par fill(node).
     function buildBranch(pillClass, label, fill) {
       var col = el("div", "tree-col");
       var pill = el("div", "tree-pill " + pillClass);
@@ -130,7 +117,6 @@ const periodsData = periods.map((period) => {
       });
     }
 
-    // Racine : toujours ouverte, ses enfants sont les annees.
     var rootNode = (function () {
       var col = el("div", "tree-col");
       var pill = el("div", "tree-pill tree-pill-root");
@@ -145,9 +131,6 @@ const periodsData = periods.map((period) => {
       return node;
     })();
 
-    // Ouvre/ferme une branche. Au repli, la rangee n'est retiree du flux
-    // (display:none) qu'une fois l'animation finie, sinon elle garde sa
-    // place et les branches voisines ne reviennent pas a leur position.
     function toggleBranch(node) {
       var row = node.row;
       var opening = !node.open;
@@ -166,8 +149,6 @@ const periodsData = periods.map((period) => {
       animateLines(500);
     }
 
-    // Redessine les traits a chaque frame pendant la transition CSS pour
-    // qu'ils suivent l'ouverture/fermeture.
     var animUntil = 0;
     var animRunning = false;
     function animateLines(duration) {
@@ -180,23 +161,18 @@ const periodsData = periods.map((period) => {
           requestAnimationFrame(step);
         } else {
           animRunning = false;
-          drawLines(); // trace final une fois la mise en page stabilisee
+          drawLines();
         }
       }
       requestAnimationFrame(step);
     }
 
-    // Un element sans rectangle est dans un display:none : le mesurer
-    // renverrait des zeros et le trait partirait du coin de la fenetre.
     function isHidden(node) {
       return node.getClientRects().length === 0;
     }
 
     function drawLines() {
       var wrapRect = wrap.getBoundingClientRect();
-      // Le SVG est en absolu DANS .tree-wrap (overflow-x:auto) : il defile
-      // avec le contenu. Les coordonnees doivent donc etre relatives au
-      // contenu, d'ou scrollLeft/scrollTop.
       var offX = wrap.scrollLeft - wrapRect.left;
       var offY = wrap.scrollTop - wrapRect.top;
       svg.setAttribute("width", wrap.scrollWidth);
@@ -228,10 +204,6 @@ const periodsData = periods.map((period) => {
       draw(rootNode);
     }
 
-    // Defilement horizontal a la souris (glisser-deposer), puisque la
-    // barre de defilement est masquee. Le trackpad, Maj+molette et le doigt
-    // continuent de marcher nativement. Un glisser de plus de 5px ne doit
-    // pas declencher l'ouverture/fermeture d'une branche au relachement.
     var drag = null;
     var dragMoved = false;
     wrap.addEventListener("pointerdown", function (e) {
@@ -263,8 +235,6 @@ const periodsData = periods.map((period) => {
     rootEl.appendChild(rootNode.el);
     drawLines();
     window.addEventListener("resize", drawLines);
-    // Les photos se chargent apres l'ouverture d'une branche et changent la
-    // hauteur des cartes : on retrace quand la taille du contenu change.
     if (window.ResizeObserver) {
       new ResizeObserver(function () { drawLines(); }).observe(rootEl);
     }
