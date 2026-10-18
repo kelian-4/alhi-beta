@@ -1,13 +1,13 @@
 # Statut du dernier run CI
 
 - **Verdict** : ECHEC
-- **Run** : https://github.com/kelian-4/alhi-beta/actions/runs/39089768764
+- **Run** : https://github.com/kelian-4/alhi-beta/actions/runs/39089943617
 - **Branche** : dev
-- **Commit** : 77e6f23
+- **Commit** : e94f775
 - **Declencheur** : push
-- **Date (UTC)** : 2026-10-18T02:21:37.458Z
+- **Date (UTC)** : 2026-10-18T02:24:47.529Z
 - **Resultat build / deploy** : failure / skipped
-- **Premiere etape en echec** : build / Synchroniser l'archive depuis Google Drive (si configure)
+- **Premiere etape en echec** : build / Dry-build (validation des donnees)
 
 ## Etapes
 
@@ -15,13 +15,13 @@
 
 | # | Etape | Resultat | Duree |
 |---|---|---|---|
-| 1 | Set up job | success | 1 s |
+| 1 | Set up job | success | 2 s |
 | 2 | Checkout | success | 2 s |
-| 3 | Setup Node | success | 7 s |
-| 4 | Install dependencies | success | 5 s |
+| 3 | Setup Node | success | 6 s |
+| 4 | Install dependencies | success | 7 s |
 | 5 | Tester le connecteur Google Drive (serveur factice, sans reseau) | success | 1 s |
-| 6 | Synchroniser l'archive depuis Google Drive (si configure) | failure | 2 s |
-| 7 | Dry-build (validation des donnees) | skipped | 0 s |
+| 6 | Synchroniser l'archive depuis Google Drive (si configure) | success | 9 s |
+| 7 | Dry-build (validation des donnees) | failure | 0 s |
 | 8 | Demo des cas invalides (doit reussir a les bloquer) | skipped | 0 s |
 | 9 | Copier les assets (photos, PDF) | skipped | 0 s |
 | 10 | Build Astro | skipped | 0 s |
@@ -36,23 +36,6 @@
 ## Extrait des erreurs (job `build`)
 
 ```
-
-> alhi-beta@0.1.0 test:drive
-> node scripts/test-sync-drive.mjs
-
-Test du connecteur Google Drive (faux serveur local)
-
-  OK  authentification (JWT RS256 verifie par le serveur) + synchro de la promotion 2025-2026
-  OK  l'erreur serveur 503 passagere est reessayee, et le listage pagine (2 par page) est complet
-  OK  les feuilles Excel deviennent des JSON au format des fixtures (colonnes et valeurs)
-  OK  photos, PDF et metadata.json sont identiques a la source, octet pour octet (10 fichiers)
-  OK  le dossier qui n'est pas une promotion est ignore, et aucun dossier temporaire ne reste
-  OK  le vrai dry-build valide les donnees synchronisees
-  OK  les Google Sheets natifs (nom sans extension) sont exportes puis lus comme des Excel
-  OK  jeton refuse (401) : erreur claire, et l'ancien dossier synchronise est intact
-  OK  dossier racine introuvable (404) : le message explique de partager le dossier avec le compte de service
-  OK  signature invalide refusee par Google, et cle privee illisible signalee clairement
-  OK  en-tete "Prénom" accepte, nombre converti en texte, ligne vide ignoree
   OK  colonne manquante et fichier non Excel : messages precis
   OK  cle absente / invalide / incomplete : erreurs claires ; l'URL du dossier est acceptee a la place de l'id
 
@@ -69,11 +52,26 @@ env:
   DRIVE_ROOT_FOLDER_ID: 17l-xCMc1WWt3zft9s8HDr6KS3IhDE_ne
 Synchronisation Google Drive -> /home/runner/work/alhi-beta/alhi-beta/.drive-data
 -> 2025-2026
+   14 etudiant(s), 7 membre(s) de la direction, 0 photo(s), 0 cours (0 PDF)
+-> 2026-2027
+   18 etudiant(s), 7 membre(s) de la direction, 0 photo(s), 0 cours (0 PDF)
 
-ERREUR : [2025-2026] sheet_admin.xlsx : colonne(s) manquante(s) : Periode.
-   Colonnes attendues : Nom, Prenom, Poste, Periode, Description
-   Colonnes trouvees  : Nom, Prenom, Poste, Description
+OK : 2 promotion(s) synchronisee(s).
+[36;1mnpm run dry-build[0m
+shell: /usr/bin/bash -e ***0***
+env:
+  ARCHIVE_DATA_ROOT: /home/runner/work/alhi-beta/alhi-beta/.drive-data
 
+> alhi-beta@0.1.0 dry-build
+> node scripts/dry-build.mjs
+
+Dry-build : validation des donnees dans /home/runner/work/alhi-beta/alhi-beta/.drive-data
+
+
+ECHEC DU DRY-BUILD
+[2025-2026] Photo manquante pour l'etudiant "EMAK_B" (Essono Mangwi Aries Kelian, filiere Prepa_Business). Fichier attendu : photo/Prepa_Business/EMAK_B.jpg
+
+Build interrompu : corrige le probleme ci-dessus avant de relancer.
 ERREUR : Process completed with exit code 1.
 ```
 
