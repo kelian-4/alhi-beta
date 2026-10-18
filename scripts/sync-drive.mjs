@@ -36,6 +36,9 @@ function safeName(name) {
 
 export function loadCredentials(env = process.env) {
   let raw = env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!raw && (env.GOOGLE_SERVICE_ACCOUNT_FILE || "").trim().startsWith("{")) {
+    raw = env.GOOGLE_SERVICE_ACCOUNT_FILE;
+  }
   if (!raw && env.GOOGLE_SERVICE_ACCOUNT_FILE) {
     try {
       const file = env.GOOGLE_SERVICE_ACCOUNT_FILE.replace(/^~(?=[\\/]|$)/, os.homedir());
