@@ -11,3 +11,4 @@ public/data/
 .drive-data.tmp/
 *service-account*.json
 *-key.json
+archive-data
