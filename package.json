@@ -14,7 +14,8 @@
     "sync-drive": "node scripts/sync-drive.mjs",
     "check-drive": "node scripts/sync-drive.mjs --list",
     "build:drive": "node scripts/build-drive.mjs",
-    "test:drive": "node scripts/test-sync-drive.mjs"
+    "test:drive": "node scripts/test-sync-drive.mjs",
+    "test:donnees": "node scripts/test-donnees-incompletes.mjs"
   },
   "repository": {
     "type": "git",

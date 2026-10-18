@@ -33,6 +33,9 @@ jobs:
       - name: Tester le connecteur Google Drive (serveur factice, sans reseau)
         run: npm run test:drive
 
+      - name: Tester le comportement avec des donnees incompletes (placeholders, sans reseau)
+        run: npm run test:donnees
+
       # Si Drive est configure (secret + variable du depot), l'archive est
       # telechargee dans .drive-data/ et les etapes suivantes lisent ce dossier
       # (ARCHIVE_DATA_ROOT). Sinon : fixtures locales, comme avant.

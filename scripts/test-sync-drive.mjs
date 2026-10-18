@@ -148,10 +148,17 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
     { Nom: "Ndiaye", Prenom: "Fatou", Filiere: "Commerce", Description: "", ID: "Ndiaye_Fatou" },
   ]);
   ok('en-tete "Prénom" accepte, nombre converti en texte, ligne vide ignoree');
-  await assert.rejects(sheetToRecords(classic, "[2025-2026] sheet_etudiant.xlsx", [...cols, "Telephone"]),
-    (e) => e instanceof SyncError && /Telephone/.test(e.message) && /Colonnes trouvees/.test(e.message));
+  // Colonne absente : pas d'erreur, cellules vides, et un avertissement precis.
+  const warnings = [];
+  const withMissing = await sheetToRecords(classic, "[2025-2026] sheet_etudiant.xlsx", [...cols, "Telephone"], (m) => warnings.push(m));
+  assert.equal(withMissing.length, 2);
+  assert.ok(withMissing.every((r) => r.Telephone === ""));
+  assert.equal(withMissing[0].Nom, "Diop");
+  assert.equal(warnings.length, 1);
+  assert.ok(/Telephone/.test(warnings[0]) && /Colonnes trouvees/.test(warnings[0]));
+  // Un fichier qui n'est pas un Excel reste une vraie erreur.
   await assert.rejects(sheetToRecords(Buffer.from("pas un excel"), "x", cols), (e) => e instanceof SyncError && /illisible/.test(e.message));
-  ok("colonne manquante et fichier non Excel : messages precis");
+  ok("colonne absente : cellules vides + avertissement ; fichier non Excel : erreur precise");
 }
 
 // 6) Configuration

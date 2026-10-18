@@ -48,14 +48,20 @@ function main() {
     .filter((d) => d.isDirectory() && d.name !== "invalid")
     .map((d) => d.name);
 
-  // Ne copier que les images et PDF (pas les .json, pas metadata.json)
-  const isAsset = (filePath) => /\.(jpe?g|png|pdf)$/i.test(filePath);
+  // Ne copier que les images et PDF (pas les .json, pas metadata.json), et pas
+  // les placeholder.pdf qui n'existent que pour que Google Drive garde les
+  // dossiers de cours vides.
+  const isAsset = (filePath) =>
+    /\.(jpe?g|png|pdf)$/i.test(filePath) && !/(^|[\\/])placeholder\.pdf$/i.test(filePath);
 
   for (const period of periods) {
     const src = path.join(FIXTURES_ROOT, period);
     const dest = path.join(PUBLIC_DATA, period);
     copyRecursive(src, dest, isAsset);
   }
+
+  // Image affichee a la place de toute photo manquante (voir data.mjs).
+  fs.copyFileSync(path.join(PROJECT_ROOT, "assets", "placeholder.png"), path.join(PUBLIC_DATA, "placeholder.png"));
 
   console.log(`Assets copies vers ${path.relative(PROJECT_ROOT, PUBLIC_DATA)}/ pour ${periods.length} periode(s).`);
 }

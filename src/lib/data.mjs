@@ -16,6 +16,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// Donnees incompletes : une photo absente est remplacee par ce fichier. Il est
+// copie a la racine de public/data/ par scripts/copy-assets.mjs (source :
+// assets/placeholder.png), donc servi sous ${BASE_URL}/data/placeholder.png.
+export const PLACEHOLDER_PHOTO = "placeholder.png";
+// Etudiants dont la cellule Filiere est vide : regroupes sous ce libelle.
+export const FILIERE_NON_RENSEIGNEE = "Filiere non renseignee";
+
 /**
  * Racine des donnees. En beta = dossier fixtures/.
  * En prod, cette notion de "racine" n'existera plus telle quelle : elle sera
@@ -108,13 +115,16 @@ export function loadPeriodData(period, root = getDataRoot()) {
         .map((d) => d.name)
     : [];
 
+  // Photo manquante (fichier absent, ID ou filiere vide) -> placeholder.
   function photoPathFor(id, filiere) {
-    const p = path.join(photoDir, filiere, `${id}.jpg`);
-    return fs.existsSync(p) ? path.relative(root, p) : null;
+    if (!id) return PLACEHOLDER_PHOTO;
+    const p = path.join(photoDir, filiere ?? "", `${id}.jpg`);
+    return fs.existsSync(p) ? path.relative(root, p) : PLACEHOLDER_PHOTO;
   }
   function groupPhotoPathFor(filiere) {
+    if (filiere === FILIERE_NON_RENSEIGNEE) return PLACEHOLDER_PHOTO;
     const p = path.join(photoDir, filiere, "photo_group.png");
-    return fs.existsSync(p) ? path.relative(root, p) : null;
+    return fs.existsSync(p) ? path.relative(root, p) : PLACEHOLDER_PHOTO;
   }
 
   const studentsWithPhotos = students.map((s) => ({
@@ -122,10 +132,17 @@ export function loadPeriodData(period, root = getDataRoot()) {
     photoPath: photoPathFor(s.ID, s.Filiere),
   }));
 
-  const filiereGroups = filieres.map((f) => ({
+  // Les filieres viennent de la feuille etudiants ET des dossiers photo/ : sans
+  // photos, les etudiants doivent quand meme apparaitre.
+  const filiereOf = (s) => (s.Filiere ? String(s.Filiere) : FILIERE_NON_RENSEIGNEE);
+  const allFilieres = [
+    ...new Set([...filieres, ...studentsWithPhotos.map(filiereOf)]),
+  ].sort((a, b) => a.localeCompare(b));
+
+  const filiereGroups = allFilieres.map((f) => ({
     filiere: f,
     groupPhotoPath: groupPhotoPathFor(f),
-    students: studentsWithPhotos.filter((s) => s.Filiere === f),
+    students: studentsWithPhotos.filter((s) => filiereOf(s) === f),
   }));
 
   return {

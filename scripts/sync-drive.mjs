@@ -205,7 +205,7 @@ async function mapLimit(items, limit, fn) {
 // Feuilles Excel / Google Sheets -> JSON (meme format que fixtures/*/sheet_*.json)
 // ---------------------------------------------------------------------------
 
-export async function sheetToRecords(buffer, label, columns) {
+export async function sheetToRecords(buffer, label, columns, warn = () => {}) {
   let sheets;
   try {
     sheets = await readXlsxFile(buffer);
@@ -213,15 +213,20 @@ export async function sheetToRecords(buffer, label, columns) {
     throw new SyncError(`${label} : fichier Excel illisible (${e.message}).`);
   }
   const rows = sheets[0]?.data ?? [];
-  if (rows.length === 0) throw new SyncError(`${label} : la feuille est vide.`);
+  if (rows.length === 0) {
+    warn(`${label} : la feuille est vide, aucune ligne importee.`);
+    return [];
+  }
 
+  // Donnees incompletes : une colonne absente n'arrete pas la synchro, ses
+  // cellules sont simplement vides (le site n'affiche rien a cet endroit).
   const header = rows[0].map(norm);
   const index = columns.map((c) => header.indexOf(norm(c)));
   const missing = columns.filter((_, i) => index[i] === -1);
   if (missing.length) {
-    throw new SyncError(
-      `${label} : colonne(s) manquante(s) : ${missing.join(", ")}.\n` +
-        `   Colonnes attendues : ${columns.join(", ")}\n   Colonnes trouvees  : ${rows[0].filter(Boolean).join(", ") || "(aucune)"}`
+    warn(
+      `${label} : colonne(s) absente(s) : ${missing.join(", ")} (cellules considerees vides). ` +
+        `Colonnes trouvees : ${rows[0].filter(Boolean).join(", ") || "(aucune)"}`
     );
   }
   const cell = (v) => (v == null ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim());
@@ -247,12 +252,19 @@ async function syncPeriod(client, period, dir, log) {
   for (const [sheetName, columns] of Object.entries(SHEET_COLUMNS)) {
     const file = items.find((f) => !isFolder(f) && norm(stripExt(f.name)) === sheetName);
     if (!file) {
-      throw new SyncError(
-        `[${period.name}] fichier "${sheetName}" introuvable (Excel .xlsx ou Google Sheet).\n` +
-          `   Fichiers vus dans ce dossier : ${items.map((f) => f.name).join(", ") || "(aucun)"}`
+      log(
+        `   ! [${period.name}] fichier "${sheetName}" introuvable (Excel .xlsx ou Google Sheet) : liste vide utilisee. ` +
+          `Fichiers vus dans ce dossier : ${items.map((f) => f.name).join(", ") || "(aucun)"}`
       );
+      fs.writeFileSync(path.join(dir, `${sheetName}.json`), "[]\n");
+      continue;
     }
-    const records = await sheetToRecords(await client.download(file), `[${period.name}] ${file.name}`, columns);
+    const records = await sheetToRecords(
+      await client.download(file),
+      `[${period.name}] ${file.name}`,
+      columns,
+      (m) => log(`   ! ${m}`)
+    );
     fs.writeFileSync(path.join(dir, `${sheetName}.json`), JSON.stringify(records, null, 1) + "\n");
     if (sheetName === "sheet_etudiant") stats.students = records.length;
     else stats.admins = records.length;
@@ -261,7 +273,7 @@ async function syncPeriod(client, period, dir, log) {
   // 2) Photos : photo/<Filiere>/<ID>.jpg et photo_group.png
   const photoDir = folderNamed(items, "photo");
   if (!photoDir) {
-    log(`   ! [${period.name}] pas de dossier "photo" (le dry-build bloquera si des photos sont requises)`);
+    log(`   ! [${period.name}] pas de dossier "photo" (le site utilisera le placeholder pour les photos)`);
   } else {
     for (const fil of (await client.list(photoDir.id)).filter(isFolder)) {
       const files = (await client.list(fil.id)).filter((f) => !isFolder(f) && /\.(jpe?g|png)$/i.test(f.name));

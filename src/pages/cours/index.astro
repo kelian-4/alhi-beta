@@ -293,8 +293,6 @@ const coursesData = allCourses.map((c) => ({
           link.target = "_blank";
           link.rel = "noopener";
           body.appendChild(link);
-        } else {
-          body.appendChild(text("span", "cours-card-link is-off", "PDF indisponible"));
         }
         card.appendChild(body);
         resultsEl.appendChild(card);
