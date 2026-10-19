@@ -189,9 +189,37 @@ export async function sheetToRecords(buffer, label, columns, warn = () => {}) {
 const isFolder = (f) => f.mimeType === FOLDER;
 const folderNamed = (items, name) => items.find((f) => isFolder(f) && norm(f.name) === name);
 
+const NOT_SYNCED = /^(placeholder(\..+)?|\..*)$/i;
+const isGoogleNative = (f) => /^application\/vnd\.google-apps\./.test(f.mimeType || "") && !isFolder(f);
+
+async function downloadSupports(client, files, dest, stats, log, where) {
+  fs.mkdirSync(dest, { recursive: true });
+  const taken = new Set();
+  const named = [];
+  for (const f of files) {
+    if (isFolder(f) || NOT_SYNCED.test(f.name)) continue;
+    if (isGoogleNative(f)) {
+      log(`   ! ${where} : "${f.name}" est un document ou un raccourci Google : ignore (exporte-le en PDF ou depose le fichier lui-meme).`);
+      continue;
+    }
+    const base = /^(support\.pdf|metadata\.json)$/i.test(f.name) ? f.name.toLowerCase() : safeName(f.name);
+    const ext = path.extname(base);
+    const stem = base.slice(0, base.length - ext.length);
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n})${ext}`;
+    taken.add(name.toLowerCase());
+    named.push({ f, name });
+  }
+  await mapLimit(named, 4, async ({ f, name }) => {
+    fs.writeFileSync(path.join(dest, name), await client.download(f));
+    if (name.toLowerCase() !== "metadata.json") stats.files++;
+  });
+  return named.filter((x) => x.name.toLowerCase() !== "metadata.json").length;
+}
+
 async function syncPeriod(client, period, dir, log) {
   const items = await client.list(period.id, ` (dossier ${period.name})`);
-  const stats = { period: period.name, students: 0, admins: 0, photos: 0, courses: 0, pdfs: 0 };
+  const stats = { period: period.name, students: 0, admins: 0, photos: 0, courses: 0, files: 0 };
   fs.mkdirSync(dir, { recursive: true });
 
   for (const [sheetName, columns] of Object.entries(SHEET_COLUMNS)) {
@@ -231,19 +259,20 @@ async function syncPeriod(client, period, dir, log) {
   }
 
   const coursDir = folderNamed(items, "cours");
-  if (coursDir) {
+  if (!coursDir) {
+    log(`   ! [${period.name}] pas de dossier "cours" (aucun cours ne sera affiche)`);
+  } else {
     for (const fil of (await client.list(coursDir.id)).filter(isFolder)) {
       for (const cours of (await client.list(fil.id)).filter(isFolder)) {
-        for (const annee of (await client.list(cours.id)).filter(isFolder)) {
-          const files = (await client.list(annee.id)).filter(
-            (f) => !isFolder(f) && /^(support\.pdf|metadata\.json)$/i.test(f.name)
-          );
-          const dest = path.join(dir, "cours", safeName(fil.name), safeName(cours.name), safeName(annee.name));
-          fs.mkdirSync(dest, { recursive: true });
-          await mapLimit(files, 4, async (f) => {
-            fs.writeFileSync(path.join(dest, f.name.toLowerCase()), await client.download(f));
-            if (/\.pdf$/i.test(f.name)) stats.pdfs++;
-          });
+        const children = await client.list(cours.id);
+        const coursPath = path.join(dir, "cours", safeName(fil.name), safeName(cours.name));
+        const where = `[${period.name}] cours/${fil.name}/${cours.name}`;
+        const direct = await downloadSupports(client, children, coursPath, stats, log, where);
+        const anneeFolders = children.filter(isFolder);
+        if (direct > 0 || anneeFolders.length === 0) stats.courses++;
+        for (const annee of anneeFolders) {
+          const files = await client.list(annee.id);
+          await downloadSupports(client, files, path.join(coursPath, safeName(annee.name)), stats, log, `${where}/${annee.name}`);
           stats.courses++;
         }
       }
@@ -272,7 +301,7 @@ export async function syncDrive({ client, rootId, outDir, log = console.log }) {
     for (const period of periods) {
       log(`-> ${period.name}`);
       const s = await syncPeriod(client, period, path.join(tmp, safeName(period.name)), log);
-      log(`   ${s.students} etudiant(s), ${s.admins} membre(s) de la direction, ${s.photos} photo(s), ${s.courses} cours (${s.pdfs} PDF)`);
+      log(`   ${s.students} etudiant(s), ${s.admins} membre(s) de la direction, ${s.photos} photo(s), ${s.courses} cours (${s.files} fichier(s))`);
       all.push(s);
     }
     fs.rmSync(outDir, { recursive: true, force: true });

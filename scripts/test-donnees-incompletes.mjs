@@ -55,8 +55,66 @@ console.log("Test des donnees incompletes\n");
   assert.ok(fs.existsSync(path.join(out, "2025-2026", "cours", "Commerce", "Droit", "1")));
   assert.ok(!fs.existsSync(path.join(out, "2025-2026", "cours", "Commerce", "Droit", "1", "placeholder.pdf")));
   assert.equal(stats[0].courses, 1);
-  assert.equal(stats[0].pdfs, 0);
+  assert.equal(stats[0].files, 0);
   ok("cours dont le dossier ne contient que placeholder.pdf : cours conserve, sans PDF");
+  fs.rmSync(out, { recursive: true, force: true });
+}
+
+{
+  const FOLDER = "application/vnd.google-apps.folder";
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const xlsx = fs.readFileSync(path.join(HERE, "test-data", "classic-accents.xlsx"));
+  const file = (id, name, mimeType = "application/octet-stream") => ({ id, name, mimeType });
+  const tree = {
+    ROOT: [{ id: "P", name: "2025-2026", mimeType: FOLDER }],
+    P: [file("E", "sheet_etudiant.xlsx", XLSX), { id: "CO", name: "cours", mimeType: FOLDER }],
+    CO: [{ id: "F", name: "Prepa_business", mimeType: FOLDER }, file("STRAY", "placeholder.pdf")],
+    F: [
+      { id: "C1", name: "Droit_civil", mimeType: FOLDER },
+      { id: "C2", name: "Vide", mimeType: FOLDER },
+      file("STRAY2", "placeholder.pdf"),
+    ],
+    C1: [
+      file("a", "Chapitre 1.pdf"),
+      file("b", "Chapitre 1.pdf"),
+      file("c", "Cas pratique.docx"),
+      file("d", "Attachments-Fwd_ cours.zip"),
+      file("g", "Document natif", "application/vnd.google-apps.document"),
+      file("p", "placeholder.pdf"),
+      file("m", "metadata.json"),
+      file("h", ".DS_Store"),
+    ],
+    C2: [file("q", "placeholder.pdf")],
+  };
+  const content = (f) =>
+    f.name === "metadata.json" ? Buffer.from('{"intitule":"Droit civil","volumeHoraire":30}') : f.id === "E" ? xlsx : Buffer.from(f.name);
+  const client = { list: async (id) => tree[id] ?? [], download: async (f) => content(f) };
+  const out = tmpDir();
+  const logs = [];
+  const stats = await syncDrive({ client, rootId: "ROOT", outDir: out, log: (m) => logs.push(m) });
+  const droit = path.join(out, "2025-2026", "cours", "Prepa_business", "Droit_civil");
+  assert.deepEqual(fs.readdirSync(droit).sort(), ["Attachments-Fwd_ cours.zip", "Cas pratique.docx", "Chapitre 1 (2).pdf", "Chapitre 1.pdf", "metadata.json"]);
+  assert.equal(stats[0].files, 4);
+  assert.equal(stats[0].courses, 2);
+  assert.ok(logs.some((l) => /Document natif/.test(l) && /Google/.test(l)), "document Google natif non signale");
+  ok("cours en fichiers directs : tous les fichiers recuperes (pdf, docx, zip), doublon de nom conserve, placeholder, fichier cache et document Google natif ecartes");
+
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { loadPeriodData } from ${JSON.stringify(path.join(PROJECT, "src/lib/data.mjs"))};
+    console.log(JSON.stringify(loadPeriodData("2025-2026").courses));
+  `], { env: { ...cleanEnv, ARCHIVE_DATA_ROOT: out }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const courses = JSON.parse(r.stdout);
+  const dc = courses.find((c) => c.nomCours === "Droit_civil");
+  const vide = courses.find((c) => c.nomCours === "Vide");
+  assert.equal(dc.annee, "");
+  assert.equal(dc.intitule, "Droit civil");
+  assert.equal(dc.volumeHoraire, 30);
+  assert.deepEqual(dc.supports.map((x) => x.ext).sort(), ["docx", "pdf", "pdf", "zip"]);
+  assert.ok(dc.supports.every((x) => !/metadata/i.test(x.relPath)));
+  assert.equal(vide.supports.length, 0);
+  assert.equal(vide.intitule, "Vide");
+  ok("data.mjs sur ce rangement : titre et volume horaire depuis metadata.json, un support par fichier, cours vide present sans lien");
   fs.rmSync(out, { recursive: true, force: true });
 }
 
@@ -75,6 +133,9 @@ write(path.join(P, "photo", "Commerce", "Ba_Aminata.jpg"), "jpg");
 write(path.join(P, "cours", "Commerce", "Droit", "1", "support.pdf"), "%PDF-1.4");
 write(path.join(P, "cours", "Commerce", "Droit", "1", "metadata.json"), JSON.stringify({ intitule: "Droit", volumeHoraire: 20 }));
 write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-1.4");
+write(path.join(P, "cours", "Commerce", "Compta_generale", "Chapitre_1.pdf"), "%PDF-1.4");
+write(path.join(P, "cours", "Commerce", "Compta_generale", "Cas_pratique.docx"), "docx");
+write(path.join(P, "cours", "Commerce", "Compta_generale", "2", "support.pdf"), "%PDF-1.4");
 
 {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
@@ -102,10 +163,18 @@ write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-
   assert.equal(d.admins[0].Poste, "");
   const droit = d.courses.find((c) => c.nomCours === "Droit");
   const maths = d.courses.find((c) => c.nomCours === "Maths");
-  assert.equal(droit.hasPdf, true);
-  assert.equal(maths.hasPdf, false);
-  assert.equal(maths.pdfRelPath, null);
-  ok("cellules vides conservees telles quelles ; cours sans support.pdf : present, sans PDF");
+  const comptas = d.courses.filter((c) => c.nomCours === "Compta_generale");
+  assert.equal(comptas.length, 2);
+  assert.deepEqual(comptas.map((c) => c.annee).sort(), ["", "2"]);
+  assert.equal(comptas.find((c) => c.annee === "2").supports.length, 1);
+  const compta = comptas.find((c) => c.annee === "");
+  assert.equal(droit.annee, "1");
+  assert.equal(droit.supports.length, 1);
+  assert.equal(maths.supports.length, 0);
+  assert.equal(compta.annee, "");
+  assert.equal(compta.intitule, "Compta generale");
+  assert.deepEqual(compta.supports.map((x) => x.nom).sort(), ["Cas pratique", "Chapitre 1"]);
+  ok("cellules vides conservees telles quelles ; cours sans fichier : present, sans lien ; fichiers directs et dossier annee acceptes, y compris ensemble dans un meme cours");
 }
 
 {
@@ -114,9 +183,10 @@ write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-
   assert.match(r.stdout, /AVERTISSEMENT/);
   assert.match(r.stdout, /Photo manquante pour "Sy_Mariam"/);
   assert.match(r.stdout, /Photo de groupe manquante pour la filiere "Commerce"/);
-  assert.match(r.stdout, /PDF manquant pour le cours "Commerce\/Maths\/1"/);
+  assert.match(r.stdout, /Aucun support pour le cours "Commerce\/Maths\/1"/);
+  assert.doesNotMatch(r.stdout, /Aucun support pour le cours "Commerce\/Compta_generale"/);
   assert.match(r.stdout, /sans ID/);
-  ok("dry-build : photos, photo de groupe, PDF, ID vide -> avertissements, code de sortie 0");
+  ok("dry-build : photos, photo de groupe, cours sans fichier, ID vide -> avertissements, code de sortie 0");
 }
 
 {

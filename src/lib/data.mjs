@@ -25,42 +25,55 @@ function readJsonOrEmpty(filePath) {
   return JSON.parse(raw);
 }
 
-function loadCoursesForPeriod(periodDir) {
+const NOT_A_SUPPORT = /^(metadata\.json|placeholder(\..+)?|\..*)$/i;
+
+function readMeta(dir) {
+  const metaPath = path.join(dir, "metadata.json");
+  return fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, "utf-8")) : {};
+}
+
+function supportsIn(dir, root) {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && !NOT_A_SUPPORT.test(e.name))
+    .sort((x, y) => x.name.localeCompare(y.name, "fr", { numeric: true }))
+    .map((e) => ({
+      nom: e.name.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim(),
+      ext: (path.extname(e.name).slice(1) || "").toLowerCase(),
+      relPath: path.relative(root, path.join(dir, e.name)),
+    }));
+}
+
+export function loadCoursesForPeriod(periodDir, root = getDataRoot()) {
   const coursesRoot = path.join(periodDir, "cours");
   const courses = [];
   if (!fs.existsSync(coursesRoot)) return courses;
 
-  for (const filiereDir of fs.readdirSync(coursesRoot, { withFileTypes: true })) {
-    if (!filiereDir.isDirectory()) continue;
+  const subdirs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory());
+
+  for (const filiereDir of subdirs(coursesRoot)) {
     const filiere = filiereDir.name;
-    const filierePath = path.join(coursesRoot, filiere);
-
-    for (const coursDir of fs.readdirSync(filierePath, { withFileTypes: true })) {
-      if (!coursDir.isDirectory()) continue;
+    for (const coursDir of subdirs(path.join(coursesRoot, filiere))) {
       const nomCours = coursDir.name;
-      const coursPath = path.join(filierePath, nomCours);
+      const coursPath = path.join(coursesRoot, filiere, nomCours);
+      const courseMeta = readMeta(coursPath);
+      const entry = (annee, dir, meta) => ({
+        filiere,
+        nomCours,
+        annee,
+        intitule: meta.intitule || courseMeta.intitule || nomCours.replace(/_/g, " "),
+        volumeHoraire: meta.volumeHoraire ?? courseMeta.volumeHoraire ?? null,
+        supports: supportsIn(dir, root),
+      });
 
-      for (const anneeDir of fs.readdirSync(coursPath, { withFileTypes: true })) {
-        if (!anneeDir.isDirectory()) continue;
-        const annee = anneeDir.name;
-        const anneePath = path.join(coursPath, annee);
-        const pdfPath = path.join(anneePath, "support.pdf");
-        const metaPath = path.join(anneePath, "metadata.json");
-        const meta = fs.existsSync(metaPath)
-          ? JSON.parse(fs.readFileSync(metaPath, "utf-8"))
-          : {};
-
-        courses.push({
-          filiere,
-          nomCours,
-          annee,
-          intitule: meta.intitule || nomCours,
-          volumeHoraire: meta.volumeHoraire ?? null,
-          hasPdf: fs.existsSync(pdfPath),
-          pdfRelPath: fs.existsSync(pdfPath)
-            ? path.relative(getDataRoot(), pdfPath)
-            : null,
-        });
+      const direct = supportsIn(coursPath, root);
+      const anneeDirs = subdirs(coursPath);
+      if (direct.length > 0 || anneeDirs.length === 0) {
+        courses.push(entry("", coursPath, courseMeta));
+      }
+      for (const anneeDir of anneeDirs) {
+        const anneePath = path.join(coursPath, anneeDir.name);
+        courses.push(entry(anneeDir.name, anneePath, readMeta(anneePath)));
       }
     }
   }

@@ -36,8 +36,13 @@ function main() {
     .filter((d) => d.isDirectory() && d.name !== "invalid")
     .map((d) => d.name);
 
-  const isAsset = (filePath) =>
-    /\.(jpe?g|png|pdf)$/i.test(filePath) && !/(^|[\\/])placeholder\.pdf$/i.test(filePath);
+  const isAsset = (filePath) => {
+    const parts = path.relative(FIXTURES_ROOT, filePath).split(path.sep);
+    const name = parts[parts.length - 1];
+    if (/^placeholder(\..+)?$/i.test(name) || name.startsWith(".")) return false;
+    if (parts[1] === "cours") return !/^metadata\.json$/i.test(name);
+    return /\.(jpe?g|png)$/i.test(name);
+  };
 
   for (const period of periods) {
     const src = path.join(FIXTURES_ROOT, period);

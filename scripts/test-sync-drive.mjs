@@ -47,7 +47,7 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
 
   assert.equal(stats.length, 1);
   assert.deepEqual(
-    { s: stats[0].students, a: stats[0].admins, p: stats[0].photos, c: stats[0].courses, f: stats[0].pdfs },
+    { s: stats[0].students, a: stats[0].admins, p: stats[0].photos, c: stats[0].courses, f: stats[0].files },
     { s: 4, a: 2, p: 6, c: 2, f: 2 }
   );
   ok("authentification (JWT RS256 verifie par le serveur) + synchro de la promotion 2025-2026");

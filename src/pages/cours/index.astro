@@ -11,8 +11,11 @@ const coursesData = allCourses.map((c) => ({
   annee: c.annee,
   period: c.period,
   volumeHoraire: c.volumeHoraire,
-  hasPdf: c.hasPdf,
-  pdfUrl: c.pdfRelPath ? `${base}/data/${encodeURI(c.pdfRelPath)}` : null,
+  supports: c.supports.map((f) => ({
+    nom: f.nom,
+    ext: f.ext,
+    url: `${base}/data/${f.relPath.split(/[\\/]/).map(encodeURIComponent).join("/")}`,
+  })),
 }));
 ---
 
@@ -254,17 +257,24 @@ const coursesData = allCourses.map((c) => ({
         body.appendChild(text("span", "cours-card-title", course.intitule));
         var meta = document.createElement("div");
         meta.className = "cours-card-meta";
-        meta.appendChild(metaItem("Année ", String(course.annee), ""));
+        if (course.annee) meta.appendChild(metaItem("Année ", String(course.annee), ""));
         meta.appendChild(metaItem("Promo ", String(course.period), ""));
         if (course.volumeHoraire) meta.appendChild(metaItem("", String(course.volumeHoraire), " h"));
         body.appendChild(meta);
 
-        if (course.hasPdf && course.pdfUrl) {
-          var link = text("a", "cours-card-link", "Voir le support →");
-          link.href = course.pdfUrl;
-          link.target = "_blank";
-          link.rel = "noopener";
-          body.appendChild(link);
+        if (course.supports.length > 0) {
+          var links = document.createElement("div");
+          links.className = "cours-card-links";
+          course.supports.forEach(function (support) {
+            var label = course.supports.length === 1 ? "Voir le support" : support.nom;
+            if (support.ext && support.ext !== "pdf") label += " (" + support.ext.toUpperCase() + ")";
+            var link = text("a", "cours-card-link", label + " →");
+            link.href = support.url;
+            link.target = "_blank";
+            link.rel = "noopener";
+            links.appendChild(link);
+          });
+          body.appendChild(links);
         }
         card.appendChild(body);
         resultsEl.appendChild(card);

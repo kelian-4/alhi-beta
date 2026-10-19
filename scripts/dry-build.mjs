@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadCoursesForPeriod } from "../src/lib/data.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
@@ -68,29 +69,13 @@ function validatePeriod(periodDir, periodLabel) {
     }
   }
 
-  const coursesRoot = path.join(periodDir, "cours");
-  if (fs.existsSync(coursesRoot)) {
-    for (const filiereDir of fs.readdirSync(coursesRoot, { withFileTypes: true })) {
-      if (!filiereDir.isDirectory()) continue;
-      const filierePath = path.join(coursesRoot, filiereDir.name);
-
-      for (const coursDir of fs.readdirSync(filierePath, { withFileTypes: true })) {
-        if (!coursDir.isDirectory()) continue;
-        const coursPath = path.join(filierePath, coursDir.name);
-
-        for (const anneeDir of fs.readdirSync(coursPath, { withFileTypes: true })) {
-          if (!anneeDir.isDirectory()) continue;
-          const pdfPath = path.join(coursPath, anneeDir.name, "support.pdf");
-
-          if (!fs.existsSync(pdfPath)) {
-            warn(
-              "PDF",
-              `PDF manquant pour le cours "${filiereDir.name}/${coursDir.name}/${anneeDir.name}" : ` +
-                `aucun lien affiche. Fichier attendu : cours/${filiereDir.name}/${coursDir.name}/${anneeDir.name}/support.pdf`
-            );
-          }
-        }
-      }
+  for (const c of loadCoursesForPeriod(periodDir, path.dirname(periodDir))) {
+    if (c.supports.length === 0) {
+      const where = [c.filiere, c.nomCours, c.annee].filter(Boolean).join("/");
+      warn(
+        "support",
+        `Aucun support pour le cours "${where}" : aucun lien affiche. Depose les fichiers dans cours/${where}/`
+      );
     }
   }
 
@@ -137,7 +122,7 @@ const EXPECTED = {
   "doublon-id": "bloque",
   "photo-manquante": "photo",
   "photo-groupe-manquante": "photo de groupe",
-  "pdf-manquant": "PDF",
+  "pdf-manquant": "support",
 };
 
 function runDemoInvalid() {
@@ -186,7 +171,7 @@ function runDemoInvalid() {
     console.error("\nLe comportement du dry-build ne correspond pas a l'attendu. Voir ci-dessus.");
     process.exit(1);
   }
-  console.log("Le doublon d'ID bloque ; photos et PDF manquants sont signales sans bloquer.");
+  console.log("Le doublon d'ID bloque ; photos et supports de cours manquants sont signales sans bloquer.");
 }
 
 function main() {
