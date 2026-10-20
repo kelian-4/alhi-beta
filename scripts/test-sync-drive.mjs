@@ -62,10 +62,21 @@ console.log("Test du connecteur Google Drive (faux serveur local)\n");
   ok("les feuilles Excel deviennent des JSON au format des fixtures (colonnes et valeurs)");
 
   const src = path.join(MOCK_ROOT, "2025-2026");
-  const expected = ["photo", "cours"].flatMap((d) => listFiles(path.join(src, d), src));
+  const expected = [
+    ...listFiles(path.join(src, "photo"), src),
+    ...listFiles(path.join(src, "cours"), src).filter((f) => f.endsWith("metadata.json")),
+  ];
   for (const rel of expected) assert.equal(sha(path.join(out, "2025-2026", rel)), sha(path.join(src, rel)), `contenu different : ${rel}`);
-  assert.equal(expected.length, 10);
-  ok("photos, PDF et metadata.json sont identiques a la source, octet pour octet (10 fichiers)");
+  assert.equal(expected.length, 8);
+  ok("photos et metadata.json sont identiques a la source, octet pour octet (8 fichiers)");
+
+  const coursOut = path.join(out, "2025-2026", "cours", "Commerce", "Comptabilite Generale", "1");
+  assert.ok(!fs.existsSync(path.join(coursOut, "support.pdf")), "le PDF ne doit pas etre telecharge");
+  const liens = JSON.parse(fs.readFileSync(path.join(coursOut, "liens.json"), "utf8"));
+  assert.equal(liens.length, 1);
+  assert.equal(liens[0].name, "support.pdf");
+  assert.match(liens[0].url, /^https:\/\/drive\.google\.com\/file\/d\/.+\/view$/);
+  ok("les supports de cours ne sont pas telecharges : liens.json donne un lien Drive par fichier");
 
   assert.ok(!fs.existsSync(path.join(out, "brouillon")));
   assert.ok(!fs.existsSync(`${out}.tmp`));

@@ -40,7 +40,7 @@ function main() {
     const parts = path.relative(FIXTURES_ROOT, filePath).split(path.sep);
     const name = parts[parts.length - 1];
     if (/^placeholder(\..+)?$/i.test(name) || name.startsWith(".")) return false;
-    if (parts[1] === "cours") return !/^metadata\.json$/i.test(name);
+    if (parts[1] === "cours") return !/\.json$/i.test(name);
     return /\.(jpe?g|png)$/i.test(name);
   };
 

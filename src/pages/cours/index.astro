@@ -14,7 +14,7 @@ const coursesData = allCourses.map((c) => ({
   supports: c.supports.map((f) => ({
     nom: f.nom,
     ext: f.ext,
-    url: `${base}/data/${f.relPath.split(/[\\/]/).map(encodeURIComponent).join("/")}`,
+    url: f.url ?? `${base}/data/${f.relPath.split(/[\\/]/).map(encodeURIComponent).join("/")}`,
   })),
 }));
 ---

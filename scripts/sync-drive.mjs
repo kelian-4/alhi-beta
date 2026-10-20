@@ -125,7 +125,7 @@ export function createClient({ token, apiBase = DEFAULT_API, retryDelayMs = 400 
       do {
         const params = new URLSearchParams({
           q: `'${folderId}' in parents and trashed=false`,
-          fields: "nextPageToken,files(id,name,mimeType,size)",
+          fields: "nextPageToken,files(id,name,mimeType,size,webViewLink)",
           pageSize: "1000",
           orderBy: "name",
           supportsAllDrives: "true",
@@ -190,31 +190,29 @@ const isFolder = (f) => f.mimeType === FOLDER;
 const folderNamed = (items, name) => items.find((f) => isFolder(f) && norm(f.name) === name);
 
 const NOT_SYNCED = /^(placeholder(\..+)?|\..*)$/i;
-const isGoogleNative = (f) => /^application\/vnd\.google-apps\./.test(f.mimeType || "") && !isFolder(f);
+const isShortcut = (f) => f.mimeType === "application/vnd.google-apps.shortcut";
+const driveLink = (f) => f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`;
 
-async function downloadSupports(client, files, dest, stats, log, where) {
+async function syncCourseFolder(client, files, dest, stats, log, where) {
   fs.mkdirSync(dest, { recursive: true });
-  const taken = new Set();
-  const named = [];
+  const links = [];
+  let meta = null;
   for (const f of files) {
     if (isFolder(f) || NOT_SYNCED.test(f.name)) continue;
-    if (isGoogleNative(f)) {
-      log(`   ! ${where} : "${f.name}" est un document ou un raccourci Google : ignore (exporte-le en PDF ou depose le fichier lui-meme).`);
+    if (isShortcut(f)) {
+      log(`   ! ${where} : "${f.name}" est un raccourci Drive : ignore (depose le fichier lui-meme dans le dossier).`);
       continue;
     }
-    const base = /^(support\.pdf|metadata\.json)$/i.test(f.name) ? f.name.toLowerCase() : safeName(f.name);
-    const ext = path.extname(base);
-    const stem = base.slice(0, base.length - ext.length);
-    let name = base;
-    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n})${ext}`;
-    taken.add(name.toLowerCase());
-    named.push({ f, name });
+    if (/^metadata\.json$/i.test(f.name)) {
+      meta = f;
+      continue;
+    }
+    links.push({ name: f.name, url: driveLink(f) });
   }
-  await mapLimit(named, 4, async ({ f, name }) => {
-    fs.writeFileSync(path.join(dest, name), await client.download(f));
-    if (name.toLowerCase() !== "metadata.json") stats.files++;
-  });
-  return named.filter((x) => x.name.toLowerCase() !== "metadata.json").length;
+  if (meta) fs.writeFileSync(path.join(dest, "metadata.json"), await client.download(meta));
+  if (links.length) fs.writeFileSync(path.join(dest, "liens.json"), JSON.stringify(links, null, 1) + "\n");
+  stats.files += links.length;
+  return links.length;
 }
 
 async function syncPeriod(client, period, dir, log) {
@@ -267,12 +265,12 @@ async function syncPeriod(client, period, dir, log) {
         const children = await client.list(cours.id);
         const coursPath = path.join(dir, "cours", safeName(fil.name), safeName(cours.name));
         const where = `[${period.name}] cours/${fil.name}/${cours.name}`;
-        const direct = await downloadSupports(client, children, coursPath, stats, log, where);
+        const direct = await syncCourseFolder(client, children, coursPath, stats, log, where);
         const anneeFolders = children.filter(isFolder);
         if (direct > 0 || anneeFolders.length === 0) stats.courses++;
         for (const annee of anneeFolders) {
           const files = await client.list(annee.id);
-          await downloadSupports(client, files, path.join(coursPath, safeName(annee.name)), stats, log, `${where}/${annee.name}`);
+          await syncCourseFolder(client, files, path.join(coursPath, safeName(annee.name)), stats, log, `${where}/${annee.name}`);
           stats.courses++;
         }
       }

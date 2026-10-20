@@ -64,7 +64,7 @@ console.log("Test des donnees incompletes\n");
   const FOLDER = "application/vnd.google-apps.folder";
   const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const xlsx = fs.readFileSync(path.join(HERE, "test-data", "classic-accents.xlsx"));
-  const file = (id, name, mimeType = "application/octet-stream") => ({ id, name, mimeType });
+  const file = (id, name, mimeType = "application/octet-stream", webViewLink) => ({ id, name, mimeType, ...(webViewLink ? { webViewLink } : {}) });
   const tree = {
     ROOT: [{ id: "P", name: "2025-2026", mimeType: FOLDER }],
     P: [file("E", "sheet_etudiant.xlsx", XLSX), { id: "CO", name: "cours", mimeType: FOLDER }],
@@ -78,8 +78,9 @@ console.log("Test des donnees incompletes\n");
       file("a", "Chapitre 1.pdf"),
       file("b", "Chapitre 1.pdf"),
       file("c", "Cas pratique.docx"),
-      file("d", "Attachments-Fwd_ cours.zip"),
-      file("g", "Document natif", "application/vnd.google-apps.document"),
+      file("d", "Attachments-Fwd_ cours.zip", undefined, "https://drive.google.com/file/d/d/view?usp=drivesdk"),
+      file("g", "Document natif", "application/vnd.google-apps.document", "https://docs.google.com/document/d/g/edit"),
+      file("s", "Raccourci", "application/vnd.google-apps.shortcut"),
       file("p", "placeholder.pdf"),
       file("m", "metadata.json"),
       file("h", ".DS_Store"),
@@ -88,16 +89,23 @@ console.log("Test des donnees incompletes\n");
   };
   const content = (f) =>
     f.name === "metadata.json" ? Buffer.from('{"intitule":"Droit civil","volumeHoraire":30}') : f.id === "E" ? xlsx : Buffer.from(f.name);
-  const client = { list: async (id) => tree[id] ?? [], download: async (f) => content(f) };
+  const downloaded = [];
+  const client = { list: async (id) => tree[id] ?? [], download: async (f) => { downloaded.push(f.id); return content(f); } };
   const out = tmpDir();
   const logs = [];
   const stats = await syncDrive({ client, rootId: "ROOT", outDir: out, log: (m) => logs.push(m) });
   const droit = path.join(out, "2025-2026", "cours", "Prepa_business", "Droit_civil");
-  assert.deepEqual(fs.readdirSync(droit).sort(), ["Attachments-Fwd_ cours.zip", "Cas pratique.docx", "Chapitre 1 (2).pdf", "Chapitre 1.pdf", "metadata.json"]);
-  assert.equal(stats[0].files, 4);
+  assert.deepEqual(fs.readdirSync(droit).sort(), ["liens.json", "metadata.json"]);
+  const liens = JSON.parse(fs.readFileSync(path.join(droit, "liens.json"), "utf8"));
+  assert.deepEqual(liens.map((l) => l.name).sort(), ["Attachments-Fwd_ cours.zip", "Cas pratique.docx", "Chapitre 1.pdf", "Chapitre 1.pdf", "Document natif"]);
+  assert.equal(liens.find((l) => l.name === "Attachments-Fwd_ cours.zip").url, "https://drive.google.com/file/d/d/view?usp=drivesdk");
+  assert.equal(liens.find((l) => l.name === "Cas pratique.docx").url, "https://drive.google.com/file/d/c/view");
+  assert.equal(liens.find((l) => l.name === "Document natif").url, "https://docs.google.com/document/d/g/edit");
+  assert.deepEqual(downloaded.sort(), ["E", "m"]);
+  assert.equal(stats[0].files, 5);
   assert.equal(stats[0].courses, 2);
-  assert.ok(logs.some((l) => /Document natif/.test(l) && /Google/.test(l)), "document Google natif non signale");
-  ok("cours en fichiers directs : tous les fichiers recuperes (pdf, docx, zip), doublon de nom conserve, placeholder, fichier cache et document Google natif ecartes");
+  assert.ok(logs.some((l) => /Raccourci/.test(l) && /raccourci Drive/.test(l)), "raccourci non signale");
+  ok("cours en fichiers directs : seuls metadata.json et les feuilles sont telecharges ; un lien Drive par fichier (pdf, docx, zip, document Google, doublon de nom) ; placeholder, fichier cache et raccourci ecartes");
 
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import { loadPeriodData } from ${JSON.stringify(path.join(PROJECT, "src/lib/data.mjs"))};
@@ -110,11 +118,11 @@ console.log("Test des donnees incompletes\n");
   assert.equal(dc.annee, "");
   assert.equal(dc.intitule, "Droit civil");
   assert.equal(dc.volumeHoraire, 30);
-  assert.deepEqual(dc.supports.map((x) => x.ext).sort(), ["docx", "pdf", "pdf", "zip"]);
-  assert.ok(dc.supports.every((x) => !/metadata/i.test(x.relPath)));
+  assert.deepEqual(dc.supports.map((x) => x.ext).sort(), ["", "docx", "pdf", "pdf", "zip"]);
+  assert.ok(dc.supports.every((x) => /^https:\/\/(drive|docs)\.google\.com\//.test(x.url) && x.relPath === undefined));
   assert.equal(vide.supports.length, 0);
   assert.equal(vide.intitule, "Vide");
-  ok("data.mjs sur ce rangement : titre et volume horaire depuis metadata.json, un support par fichier, cours vide present sans lien");
+  ok("data.mjs sur ce rangement : titre et volume horaire depuis metadata.json, un support avec lien Drive par fichier, cours vide present sans lien");
   fs.rmSync(out, { recursive: true, force: true });
 }
 

@@ -25,7 +25,16 @@ function readJsonOrEmpty(filePath) {
   return JSON.parse(raw);
 }
 
-const NOT_A_SUPPORT = /^(metadata\.json|placeholder(\..+)?|\..*)$/i;
+const NOT_A_SUPPORT = /^((metadata|liens)\.json|placeholder(\..+)?|\..*)$/i;
+const EXTENSION = /\.([A-Za-z0-9]{1,5})$/;
+
+function describe(name) {
+  const m = name.match(EXTENSION);
+  return {
+    nom: name.replace(EXTENSION, "").replace(/_/g, " ").trim(),
+    ext: m ? m[1].toLowerCase() : "",
+  };
+}
 
 function readMeta(dir) {
   const metaPath = path.join(dir, "metadata.json");
@@ -33,15 +42,15 @@ function readMeta(dir) {
 }
 
 function supportsIn(dir, root) {
-  return fs
+  const local = fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && !NOT_A_SUPPORT.test(e.name))
-    .sort((x, y) => x.name.localeCompare(y.name, "fr", { numeric: true }))
-    .map((e) => ({
-      nom: e.name.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim(),
-      ext: (path.extname(e.name).slice(1) || "").toLowerCase(),
-      relPath: path.relative(root, path.join(dir, e.name)),
-    }));
+    .map((e) => ({ ...describe(e.name), relPath: path.relative(root, path.join(dir, e.name)) }));
+  const linksPath = path.join(dir, "liens.json");
+  const remote = fs.existsSync(linksPath)
+    ? JSON.parse(fs.readFileSync(linksPath, "utf-8")).map((l) => ({ ...describe(l.name), url: l.url }))
+    : [];
+  return [...local, ...remote].sort((x, y) => x.nom.localeCompare(y.nom, "fr", { numeric: true }));
 }
 
 export function loadCoursesForPeriod(periodDir, root = getDataRoot()) {
