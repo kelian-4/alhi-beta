@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { syncDrive } from "./sync-drive.mjs";
+import { cleanLabel, filiereLabel } from "../src/lib/labels.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = path.resolve(HERE, "..");
@@ -21,6 +22,24 @@ const cleanEnv = { ...process.env };
 delete cleanEnv.ARCHIVE_DATA_ROOT;
 
 console.log("Test des donnees incompletes\n");
+
+{
+  assert.equal(cleanLabel("Prepa_Business_1"), "Prepa Business 1");
+  assert.equal(cleanLabel("Chapitre-6-Conclusion_du-client-1"), "Chapitre 6 Conclusion du client 1");
+  assert.equal(cleanLabel("Initiation_à_l'algorithmique_et_à_la_programmation_en_C"), "Initiation à l'algorithmique et à la programmation en C");
+  assert.equal(cleanLabel("Titre - sous-titre"), "Titre - sous titre");
+  assert.equal(cleanLabel("  a__b  "), "a b");
+  assert.equal(cleanLabel(undefined), "");
+  ok("libelles : _ et - de nommage retires a l'affichage, tiret entoure d'espaces conserve");
+
+  assert.equal(filiereLabel("Prepa_Business_1"), "Prepa Business · 1ère année");
+  assert.equal(filiereLabel("Prepa_Ingenieur_2"), "Prepa Ingenieur · 2ème année");
+  assert.equal(filiereLabel("Prepa_Business"), "Prepa Business");
+  assert.equal(filiereLabel("Licence-2"), "Licence · 2ème année");
+  assert.equal(filiereLabel("Prepa_Business_12"), "Prepa Business 12");
+  assert.equal(filiereLabel(undefined), "");
+  ok("filieres : le suffixe _1 / _2 devient 1ère / 2ème année a l'affichage, sans suffixe le nom est simplement nettoye");
+}
 
 {
   const FOLDER = "application/vnd.google-apps.folder";
@@ -143,6 +162,7 @@ write(path.join(P, "cours", "Commerce", "Droit", "1", "metadata.json"), JSON.str
 write(path.join(P, "cours", "Commerce", "Maths", "1", "placeholder.pdf"), "%PDF-1.4");
 write(path.join(P, "cours", "Commerce", "Compta_generale", "Chapitre_1.pdf"), "%PDF-1.4");
 write(path.join(P, "cours", "Commerce", "Compta_generale", "Cas_pratique.docx"), "docx");
+write(path.join(P, "cours", "Commerce", "Compta_generale", "Chapitre-6-Conclusion_du-client-1.pdf"), "%PDF-1.4");
 write(path.join(P, "cours", "Commerce", "Compta_generale", "2", "support.pdf"), "%PDF-1.4");
 
 {
@@ -181,7 +201,7 @@ write(path.join(P, "cours", "Commerce", "Compta_generale", "2", "support.pdf"), 
   assert.equal(maths.supports.length, 0);
   assert.equal(compta.annee, "");
   assert.equal(compta.intitule, "Compta generale");
-  assert.deepEqual(compta.supports.map((x) => x.nom).sort(), ["Cas pratique", "Chapitre 1"]);
+  assert.deepEqual(compta.supports.map((x) => x.nom).sort(), ["Cas pratique", "Chapitre 1", "Chapitre 6 Conclusion du client 1"]);
   ok("cellules vides conservees telles quelles ; cours sans fichier : present, sans lien ; fichiers directs et dossier annee acceptes, y compris ensemble dans un meme cours");
 }
 

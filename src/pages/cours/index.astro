@@ -1,12 +1,15 @@
 ---
 import Layout from "../../layouts/Layout.astro";
-import { loadAllCourses } from "../../lib/data.mjs";
+import { loadAllCourses, loadPeriods } from "../../lib/data.mjs";
+import { filiereLabel } from "../../lib/labels.mjs";
 
 const base = import.meta.env.BASE_URL;
 const allCourses = loadAllCourses();
+const periods = loadPeriods();
 
 const coursesData = allCourses.map((c) => ({
   filiere: c.filiere,
+  filiereLabel: filiereLabel(c.filiere),
   intitule: c.intitule,
   annee: c.annee,
   period: c.period,
@@ -23,13 +26,16 @@ const coursesData = allCourses.map((c) => ({
   <header class="cours-page-head">
     <h1>Section Cours</h1>
     <p>
-      Choisis une filière, puis un cours. Les supports sont classés par
-      promotion.
+      Choisis une année universitaire, une filière, puis un cours.
     </p>
   </header>
 
   <div class="container cours-body">
     <div class="wheel-panel">
+      <div class="wheel-box">
+        <div class="wheel-band"></div>
+        <div class="wheel" id="wheel-periode" role="listbox" tabindex="0" aria-label="Année universitaire"></div>
+      </div>
       <div class="wheel-box">
         <div class="wheel-band"></div>
         <div class="wheel" id="wheel-filiere" role="listbox" tabindex="0" aria-label="Filière"></div>
@@ -43,7 +49,7 @@ const coursesData = allCourses.map((c) => ({
     <div id="cours-results" class="cours-results" aria-live="polite"></div>
   </div>
 
-  <script define:vars={{ coursesData }} is:inline>
+  <script define:vars={{ coursesData, periods }} is:inline>
     var allCourses = coursesData;
     var resultsEl = document.getElementById("cours-results");
     var reducedMotion =
@@ -194,24 +200,30 @@ const coursesData = allCourses.map((c) => ({
     }
 
     function buildModel() {
-      var names = unique(allCourses.map(function (c) { return c.filiere; })).sort(function (a, b) {
-        return a.localeCompare(b, "fr");
-      });
-      return names.map(function (name) {
-        var list = allCourses
-          .filter(function (c) { return c.filiere === name; })
-          .sort(function (a, b) {
-            return (
-              a.intitule.localeCompare(b.intitule, "fr") ||
-              String(b.period).localeCompare(String(a.period))
-            );
-          });
-        var counts = {};
-        list.forEach(function (c) { counts[c.intitule] = (counts[c.intitule] || 0) + 1; });
-        list.forEach(function (c) {
-          c.label = counts[c.intitule] > 1 ? c.intitule + " · " + c.period : c.intitule;
+      return periods.map(function (period) {
+        var list = allCourses.filter(function (c) { return c.period === period; });
+        var names = unique(list.map(function (c) { return c.filiere; })).sort(function (a, b) {
+          return a.localeCompare(b, "fr");
         });
-        return { name: name, courses: list };
+        return {
+          period: period,
+          filieres: names.map(function (name) {
+            var courses = list
+              .filter(function (c) { return c.filiere === name; })
+              .sort(function (a, b) {
+                return (
+                  a.intitule.localeCompare(b.intitule, "fr") ||
+                  String(a.annee).localeCompare(String(b.annee))
+                );
+              });
+            var counts = {};
+            courses.forEach(function (c) { counts[c.intitule] = (counts[c.intitule] || 0) + 1; });
+            courses.forEach(function (c) {
+              c.label = counts[c.intitule] > 1 && c.annee ? c.intitule + " · Année " + c.annee : c.intitule;
+            });
+            return { name: name, label: courses[0].filiereLabel, courses: courses };
+          }),
+        };
       });
     }
 
@@ -233,21 +245,34 @@ const coursesData = allCourses.map((c) => ({
     }
 
     var model = buildModel();
+    var y = model.length - 1;
+    for (var k = model.length - 1; k >= 0; k--) {
+      if (model[k].filieres.length > 0) {
+        y = k;
+        break;
+      }
+    }
     var f = 0;
     var c = 0;
 
     function renderCards() {
-      var color = PALETTE[f % PALETTE.length];
-      var course = model[f].courses[c];
-      var items = course.supports.length > 0 ? course.supports : [null];
       resultsEl.innerHTML = "";
+      var filieres = model[y].filieres;
+      if (filieres.length === 0) {
+        resultsEl.appendChild(text("p", "cours-empty", "Aucun cours n'est encore archivé pour cette année."));
+        return;
+      }
+      var color = PALETTE[f % PALETTE.length];
+      var filiere = filieres[f];
+      var course = filiere.courses[c];
+      var items = course.supports.length > 0 ? course.supports : [null];
       items.forEach(function (support) {
         var card = document.createElement("article");
         card.className = "cours-card";
         card.style.setProperty("--c", color.c);
         card.style.setProperty("--t", color.t);
 
-        card.appendChild(text("span", "cours-chip", model[f].name));
+        card.appendChild(text("span", "cours-chip", filiere.label));
 
         var body = document.createElement("div");
         body.appendChild(text("span", "cours-card-title", support ? support.nom : course.intitule));
@@ -272,9 +297,19 @@ const coursesData = allCourses.map((c) => ({
       });
     }
 
+    function setFiliereOptions() {
+      filiereWheel.setOptions(
+        model[y].filieres.map(function (fil, i) { return { value: i, label: fil.label }; }),
+        0
+      );
+    }
+
     function setCoursOptions() {
+      var filieres = model[y].filieres;
       coursWheel.setOptions(
-        model[f].courses.map(function (course, i) { return { value: i, label: course.label }; }),
+        filieres.length === 0
+          ? []
+          : filieres[f].courses.map(function (course, i) { return { value: i, label: course.label }; }),
         0
       );
     }
@@ -290,14 +325,24 @@ const coursesData = allCourses.map((c) => ({
       setCoursOptions();
       renderCards();
     });
+    var periodWheel = createWheel(document.getElementById("wheel-periode"), function (i) {
+      if (i === y) return;
+      y = i;
+      f = 0;
+      c = 0;
+      setFiliereOptions();
+      setCoursOptions();
+      renderCards();
+    });
 
     if (model.length === 0) {
       resultsEl.appendChild(text("p", "cours-empty", "Aucun cours n'est encore archivé."));
     } else {
-      filiereWheel.setOptions(
-        model.map(function (m, i) { return { value: i, label: m.name }; }),
-        0
+      periodWheel.setOptions(
+        model.map(function (m, i) { return { value: i, label: m.period }; }),
+        y
       );
+      setFiliereOptions();
       setCoursOptions();
       renderCards();
     }

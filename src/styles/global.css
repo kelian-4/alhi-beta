@@ -430,8 +430,12 @@ main.container {
 .cours-body { padding-bottom: 5rem; }
 
 .wheel-panel {
-  display: grid; grid-template-columns: 1fr 1.4fr; gap: 24px;
-  width: 100%; max-width: 480px; margin: 0 auto 2.25rem;
+  display: grid; grid-template-columns: 0.9fr 1.3fr 1.5fr; gap: 20px;
+  width: 100%; max-width: 720px; margin: 0 auto 2.25rem;
+}
+@media (max-width: 560px) {
+  .wheel-panel { grid-template-columns: 1fr 1fr; }
+  .wheel-panel .wheel-box:first-child { grid-column: 1 / -1; }
 }
 .wheel-box { --wheel-item: 50px; position: relative; overflow: hidden; height: calc(var(--wheel-item) * 3); }
 .wheel-band {

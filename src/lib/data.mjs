@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { cleanLabel } from "./labels.mjs";
 
 export const PLACEHOLDER_PHOTO = "placeholder.png";
 export const FILIERE_NON_RENSEIGNEE = "Filiere non renseignee";
@@ -31,7 +32,7 @@ const EXTENSION = /\.([A-Za-z0-9]{1,5})$/;
 function describe(name) {
   const m = name.match(EXTENSION);
   return {
-    nom: name.replace(EXTENSION, "").replace(/_/g, " ").trim(),
+    nom: cleanLabel(name.replace(EXTENSION, "")),
     ext: m ? m[1].toLowerCase() : "",
   };
 }
@@ -70,7 +71,7 @@ export function loadCoursesForPeriod(periodDir, root = getDataRoot()) {
         filiere,
         nomCours,
         annee,
-        intitule: meta.intitule || courseMeta.intitule || nomCours.replace(/_/g, " "),
+        intitule: meta.intitule || courseMeta.intitule || cleanLabel(nomCours),
         volumeHoraire: meta.volumeHoraire ?? courseMeta.volumeHoraire ?? null,
         supports: supportsIn(dir, root),
       });
