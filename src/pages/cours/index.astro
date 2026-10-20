@@ -184,12 +184,7 @@ const coursesData = allCourses.map((c) => ({
         true
       );
 
-      return {
-        setOptions: setOptions,
-        select: function (i) {
-          goTo(i, true);
-        },
-      };
+      return { setOptions: setOptions };
     }
 
     function unique(list) {
@@ -243,18 +238,19 @@ const coursesData = allCourses.map((c) => ({
 
     function renderCards() {
       var color = PALETTE[f % PALETTE.length];
+      var course = model[f].courses[c];
+      var items = course.supports.length > 0 ? course.supports : [null];
       resultsEl.innerHTML = "";
-      model[f].courses.forEach(function (course, i) {
+      items.forEach(function (support) {
         var card = document.createElement("article");
-        card.className = "cours-card" + (i === c ? " sel" : "");
-        card.setAttribute("data-i", String(i));
+        card.className = "cours-card";
         card.style.setProperty("--c", color.c);
         card.style.setProperty("--t", color.t);
 
         card.appendChild(text("span", "cours-chip", model[f].name));
 
         var body = document.createElement("div");
-        body.appendChild(text("span", "cours-card-title", course.intitule));
+        body.appendChild(text("span", "cours-card-title", support ? support.nom : course.intitule));
         var meta = document.createElement("div");
         meta.className = "cours-card-meta";
         if (course.annee) meta.appendChild(metaItem("Année ", String(course.annee), ""));
@@ -262,28 +258,18 @@ const coursesData = allCourses.map((c) => ({
         if (course.volumeHoraire) meta.appendChild(metaItem("", String(course.volumeHoraire), " h"));
         body.appendChild(meta);
 
-        if (course.supports.length > 0) {
-          var links = document.createElement("div");
-          links.className = "cours-card-links";
-          course.supports.forEach(function (support) {
-            var label = course.supports.length === 1 ? "Voir le support" : support.nom;
-            if (support.ext && support.ext !== "pdf") label += " (" + support.ext.toUpperCase() + ")";
-            var link = text("a", "cours-card-link", label + " →");
-            link.href = support.url;
-            link.target = "_blank";
-            link.rel = "noopener";
-            links.appendChild(link);
-          });
-          body.appendChild(links);
+        if (support) {
+          var label = "Voir le support";
+          if (support.ext && support.ext !== "pdf") label += " (" + support.ext.toUpperCase() + ")";
+          var link = text("a", "cours-card-link", label + " →");
+          link.href = support.url;
+          link.target = "_blank";
+          link.rel = "noopener";
+          body.appendChild(link);
         }
         card.appendChild(body);
         resultsEl.appendChild(card);
       });
-    }
-
-    function markSelected() {
-      var cards = resultsEl.children;
-      for (var i = 0; i < cards.length; i++) cards[i].classList.toggle("sel", i === c);
     }
 
     function setCoursOptions() {
@@ -295,7 +281,7 @@ const coursesData = allCourses.map((c) => ({
 
     var coursWheel = createWheel(document.getElementById("wheel-cours"), function (i) {
       c = i;
-      markSelected();
+      renderCards();
     });
     var filiereWheel = createWheel(document.getElementById("wheel-filiere"), function (i) {
       if (i === f) return;
@@ -303,12 +289,6 @@ const coursesData = allCourses.map((c) => ({
       c = 0;
       setCoursOptions();
       renderCards();
-    });
-
-    resultsEl.addEventListener("click", function (e) {
-      if (e.target.closest("a")) return;
-      var card = e.target.closest(".cours-card");
-      if (card) coursWheel.select(parseInt(card.getAttribute("data-i"), 10));
     });
 
     if (model.length === 0) {
