@@ -677,11 +677,11 @@ a { color: inherit; }
 .tree-wrap::-webkit-scrollbar { display: none; }
 .tree-wrap.is-dragging { cursor: grabbing; user-select: none; }
 .tree-wrap.is-dragging .tree-pill { cursor: grabbing; }
-.tree-lines { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
+.tree-lines { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .tree-line { fill: none; stroke: var(--color-border); stroke-width: 1.3px; }
 
 .tree-root { position: relative; display: flex; justify-content: center; min-width: max-content; margin: 0 auto; }
-.tree-col { display: flex; flex-direction: column; align-items: center; }
+.tree-col { position: relative; display: flex; flex-direction: column; align-items: center; }
 .tree-row {
   display: flex; flex-direction: row; align-items: flex-start; justify-content: center;
   gap: 2.5rem; margin-top: 2.75rem;

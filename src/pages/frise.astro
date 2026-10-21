@@ -32,8 +32,9 @@ const periodsData = periods.map((period) => {
   </div>
 
   <div class="tree-wrap" id="tree-wrap">
-    <svg id="tree-lines" class="tree-lines"></svg>
-    <div class="tree-root" id="tree-root"></div>
+    <div class="tree-root" id="tree-root">
+      <svg id="tree-lines" class="tree-lines"></svg>
+    </div>
   </div>
 
   <script define:vars={{ periodsData }} is:inline>
@@ -173,11 +174,9 @@ const periodsData = periods.map((period) => {
     }
 
     function drawLines() {
-      var wrapRect = wrap.getBoundingClientRect();
-      var offX = wrap.scrollLeft - wrapRect.left;
-      var offY = wrap.scrollTop - wrapRect.top;
-      svg.setAttribute("width", wrap.scrollWidth);
-      svg.setAttribute("height", wrap.scrollHeight);
+      var rootRect = rootEl.getBoundingClientRect();
+      var offX = -rootRect.left;
+      var offY = -rootRect.top;
       svg.innerHTML = "";
 
       function draw(node) {
