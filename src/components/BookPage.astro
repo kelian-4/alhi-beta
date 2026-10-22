@@ -1,0 +1,151 @@
+---
+interface Props {
+  page: any;
+  period: string;
+  base: string;
+}
+
+const { page, period, base } = Astro.props;
+
+const initials = (name: string) =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+---
+
+{
+  page.type === "cover" && (
+    <div class="book-page book-cover" data-density="hard">
+      <div class="book-inner">
+      <div class="book-cover-frame">
+        <img class="book-cover-logo" src={`${base}/logo.png`} alt="" />
+        <p class="book-cover-eyebrow">Archive</p>
+        <h2 class="book-cover-title">
+          Promotion
+          <span>{period}</span>
+        </h2>
+        <p class="book-cover-foot">Africa Leadership Higher Institute</p>
+      </div>
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "back" && (
+    <div class="book-page book-cover book-cover-back" data-density="hard">
+      <div class="book-inner">
+      <div class="book-cover-frame">
+        <img class="book-cover-logo" src={`${base}/logo.png`} alt="" />
+        <p class="book-cover-foot">Archive de l'African Leadership Institute</p>
+      </div>
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "title" && (
+    <div class="book-page book-paper book-title-page">
+      <div class="book-inner">
+      <p class="book-eyebrow">Africa Leadership Higher Institute</p>
+      <h2 class="book-title">
+        Promotion
+        <span>{period}</span>
+      </h2>
+      <div class="book-ornament" aria-hidden="true"></div>
+      <p class="book-title-meta">{`${page.students} ${page.students > 1 ? "étudiants" : "étudiant"} · ${page.filieres} ${page.filieres > 1 ? "filières" : "filière"}`}</p>
+      <p class="book-title-note">Archive fermée de l'institution</p>
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "toc" && (
+    <div class="book-page book-paper">
+      <div class="book-inner">
+      <h2 class="book-heading">Sommaire</h2>
+      {page.entries.length === 0 ? (
+        <p class="book-empty">Cette promotion n'a pas encore de contenu.</p>
+      ) : (
+        <ol class="book-toc">
+          {page.entries.map((entry: any) => (
+            <li>
+              <a class="toc-link" href={`#page-${entry.page}`} data-page={entry.page}>
+                <span class="toc-label">{entry.label}</span>
+                <span class="toc-dots" aria-hidden="true" />
+                <span class="toc-page">{entry.page}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      )}
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "people" && (
+    <div class="book-page book-paper">
+      <div class="book-inner">
+      <header class="book-run">
+        <span>{page.section}</span>
+        <span>Promotion {period}</span>
+      </header>
+      <ul class="book-people">
+        {page.people.map((person: any) => (
+          <li
+            class="person"
+            data-key={person.key}
+            data-name={person.name}
+            data-section={page.section}
+            data-page={page.folio}
+            title={person.text ? `${person.name} — ${person.text}` : person.name}
+          >
+            {person.photoUrl ? (
+              <figure class="person-photo">
+                <img src={person.photoUrl} alt={person.name} loading="lazy" decoding="async" />
+              </figure>
+            ) : (
+              <div class="person-photo is-initials" aria-hidden="true">
+                <span>{initials(person.name)}</span>
+              </div>
+            )}
+            <p class="person-name">{person.name}</p>
+            {person.sub && <p class="person-role">{person.sub}</p>}
+            {person.text && <p class="person-text">{person.text}</p>}
+          </li>
+        ))}
+      </ul>
+      <footer class="book-folio">{page.folio}</footer>
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "group" && (
+    <div class="book-page book-paper book-group">
+      <div class="book-inner">
+      <header class="book-run">
+        <span>Filière</span>
+        <span>Promotion {period}</span>
+      </header>
+      <figure class="group-photo">
+        <img src={page.photoUrl} alt={`Photo de groupe, ${page.section}`} loading="lazy" decoding="async" />
+      </figure>
+      <h2 class="group-title">{page.section}</h2>
+      <p class="group-sub">{`${page.count} ${page.count > 1 ? "étudiants" : "étudiant"}`}</p>
+      <footer class="book-folio">{page.folio}</footer>
+      </div>
+    </div>
+  )
+}
+
+{page.type === "blank" && <div class="book-page book-paper book-blank" />}

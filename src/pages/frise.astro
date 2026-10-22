@@ -1,243 +1,138 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import BookPage from "../components/BookPage.astro";
+import "../styles/book.css";
 import { filiereLabel } from "../lib/labels.mjs";
 import { loadPeriods, loadPeriodData } from "../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
+const PER_PAGE = 6;
 
-const periods = loadPeriods().slice().reverse();
-const periodsData = periods.map((period) => {
+const assetUrl = (rel: string) =>
+  `${base}/data/${String(rel).split(/[\\/]/).map(encodeURIComponent).join("/")}`;
+
+function chunk<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += PER_PAGE) out.push(list.slice(i, i + PER_PAGE));
+  return out;
+}
+
+function buildBook(period: string) {
   const data = loadPeriodData(period);
-  return {
-    period,
-    admins: data.admins,
-    filiereGroups: data.filiereGroups.map((g) => ({
-      filiere: filiereLabel(g.filiere),
-      students: g.students.map((s) => ({
-        Nom: s.Nom,
-        Prenom: s.Prenom,
-        Description: s.Description,
-        photoUrl: s.photoPath ? `${base}/data/${encodeURI(s.photoPath)}` : null,
-      })),
-    })),
-  };
-});
+  const pages: any[] = [{ type: "cover" }, { type: "title" }, { type: "toc", entries: [] }];
+  const toc: { label: string; page: number }[] = [];
+  const startsOnLeftPage = () => pages.length % 2 === 1;
+  let counter = 0;
+  const nextKey = () => `${period}-${counter++}`;
+
+  if (data.admins.length > 0) {
+    if (!startsOnLeftPage()) pages.push({ type: "blank" });
+    toc.push({ label: "Direction", page: pages.length });
+    chunk(data.admins).forEach((group: any[]) =>
+      pages.push({
+        type: "people",
+        section: "Direction",
+        people: group.map((a) => ({
+          key: nextKey(),
+          name: `${a.Prenom} ${a.Nom}`.trim(),
+          sub: a.Poste,
+          text: a.Description,
+          photoUrl: null,
+        })),
+      })
+    );
+  }
+
+  data.filiereGroups.forEach((g: any) => {
+    const label = filiereLabel(g.filiere);
+    if (!startsOnLeftPage()) pages.push({ type: "blank" });
+    toc.push({ label, page: pages.length });
+    pages.push({ type: "group", section: label, photoUrl: assetUrl(g.groupPhotoPath), count: g.students.length });
+    chunk(g.students).forEach((group: any[]) =>
+      pages.push({
+        type: "people",
+        section: label,
+        people: group.map((s) => ({
+          key: nextKey(),
+          name: `${s.Prenom} ${s.Nom}`.trim(),
+          sub: "",
+          text: s.Description,
+          photoUrl: assetUrl(s.photoPath),
+        })),
+      })
+    );
+  });
+
+  if (pages.length % 2 === 0) pages.push({ type: "blank" });
+  pages.push({ type: "back" });
+
+  pages[1].students = data.filiereGroups.reduce((n: number, g: any) => n + g.students.length, 0);
+  pages[1].filieres = data.filiereGroups.length;
+  pages[2].entries = toc;
+  pages.forEach((p, i) => (p.folio = i));
+  return { period, pages };
+}
+
+const periods = loadPeriods().slice().sort();
+const books = periods.map(buildBook);
+const defaultPeriod = periods[periods.length - 1];
 ---
 
-<Layout title="Frise chronologique" protected={true} navActive="frise" fullBleed={true}>
-  <div class="frise-page-head">
+<Layout title="Livre des promotions" protected={true} navActive="frise" fullBleed={true}>
+  <div class="book-head">
     <p class="eyebrow-mono">Mémorial académique</p>
-    <h1>Frise chronologique des promotions</h1>
-    <p>Clique sur une branche pour l'ouvrir : année, puis étudiants ou direction, puis filière et personnes.</p>
+    <h1>Livre des promotions</h1>
+    <p>Feuillette le livre d'une promotion : tire un coin de page, utilise les flèches du clavier ou cherche un nom.</p>
   </div>
 
-  <div class="tree-wrap" id="tree-wrap">
-    <div class="tree-root" id="tree-root">
-      <svg id="tree-lines" class="tree-lines"></svg>
+  <div class="book-toolbar">
+    <div class="book-tabs" role="group" aria-label="Promotion">
+      {
+        books.map((b) => (
+          <button
+            type="button"
+            class="book-tab"
+            data-period={b.period}
+            aria-pressed={b.period === defaultPeriod ? "true" : "false"}
+          >
+            {b.period}
+          </button>
+        ))
+      }
+    </div>
+    <div class="book-search">
+      <label class="sr-only" for="book-search-input">Rechercher une personne</label>
+      <input id="book-search-input" type="search" placeholder="Rechercher un nom…" autocomplete="off" />
+      <ul class="book-results" id="book-results" hidden></ul>
     </div>
   </div>
 
-  <script define:vars={{ periodsData }} is:inline>
-    var DATA = periodsData;
-    var wrap = document.getElementById("tree-wrap");
-    var svg = document.getElementById("tree-lines");
-    var rootEl = document.getElementById("tree-root");
+  <div class="book-stage" id="book-stage"></div>
+  <noscript><p class="book-noscript">JavaScript est nécessaire pour feuilleter le livre.</p></noscript>
 
-    function el(tag, cls) {
-      var e = document.createElement(tag);
-      if (cls) e.className = cls;
-      return e;
+  <div class="book-controls">
+    <button type="button" class="book-nav" id="book-prev">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      <span>Page précédente</span>
+    </button>
+    <span class="book-indicator" id="book-indicator" aria-live="polite"></span>
+    <button type="button" class="book-nav" id="book-next">
+      <span>Page suivante</span>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </button>
+  </div>
+
+  <div id="book-sources" hidden>
+    {
+      books.map((b) => (
+        <section class="book-source" data-period={b.period}>
+          {b.pages.map((page: any) => <BookPage page={page} period={b.period} base={base} />)}
+        </section>
+      ))
     }
+  </div>
 
-    function addKid(node, kid) {
-      node.row.appendChild(kid.el);
-      node.kids.push(kid);
-    }
-
-    function buildBranch(pillClass, label, fill) {
-      var col = el("div", "tree-col");
-      var pill = el("div", "tree-pill " + pillClass);
-      pill.textContent = label;
-      var row = el("div", "tree-row collapsed");
-      col.appendChild(pill);
-      col.appendChild(row);
-
-      var node = { el: col, pill: pill, row: row, kids: [], open: false };
-      var built = false;
-      pill.addEventListener("click", function (e) {
-        e.stopPropagation();
-        if (!built) {
-          fill(node);
-          built = true;
-        }
-        toggleBranch(node);
-      });
-      return node;
-    }
-
-    function buildPersonNode(name, sub, photoUrl) {
-      var card = el("div", "tree-person");
-      if (photoUrl) {
-        var img = document.createElement("img");
-        img.src = photoUrl;
-        img.alt = name;
-        card.appendChild(img);
-      } else {
-        var initials = el("div", "tree-person-avatar");
-        initials.textContent = name.split(" ").map(function (p) { return p[0]; }).join("").slice(0, 2);
-        card.appendChild(initials);
-      }
-      var nameEl = el("div", "tree-person-name");
-      nameEl.textContent = name;
-      var subEl = el("div", "tree-person-sub");
-      subEl.textContent = sub || "";
-      card.appendChild(nameEl);
-      card.appendChild(subEl);
-      return { el: card, pill: card, row: null, kids: [], open: false };
-    }
-
-    function buildFiliereNode(group) {
-      return buildBranch("tree-pill-filiere", group.filiere, function (node) {
-        group.students.forEach(function (s) {
-          addKid(node, buildPersonNode(s.Prenom + " " + s.Nom, s.Description, s.photoUrl));
-        });
-      });
-    }
-
-    function buildPeriodNode(periodData) {
-      return buildBranch("tree-pill-period", periodData.period, function (node) {
-        addKid(node, buildBranch("tree-pill-cat", "Étudiants", function (cat) {
-          periodData.filiereGroups.forEach(function (g) {
-            addKid(cat, buildFiliereNode(g));
-          });
-        }));
-        addKid(node, buildBranch("tree-pill-cat", "Direction", function (cat) {
-          periodData.admins.forEach(function (a) {
-            addKid(cat, buildPersonNode(a.Prenom + " " + a.Nom, a.Poste));
-          });
-        }));
-      });
-    }
-
-    var rootNode = (function () {
-      var col = el("div", "tree-col");
-      var pill = el("div", "tree-pill tree-pill-root");
-      pill.textContent = "Archive ALI";
-      var row = el("div", "tree-row");
-      col.appendChild(pill);
-      col.appendChild(row);
-      var node = { el: col, pill: pill, row: row, kids: [], open: true };
-      DATA.forEach(function (periodData) {
-        addKid(node, buildPeriodNode(periodData));
-      });
-      return node;
-    })();
-
-    function toggleBranch(node) {
-      var row = node.row;
-      var opening = !node.open;
-      node.open = opening;
-      if (opening) {
-        row.style.display = "flex";
-        void row.offsetWidth;
-        row.classList.remove("collapsed");
-      } else {
-        row.classList.add("collapsed");
-        setTimeout(function () {
-          if (row.classList.contains("collapsed")) row.style.display = "none";
-        }, 420);
-      }
-      node.pill.classList.toggle("is-open", opening);
-      animateLines(500);
-    }
-
-    var animUntil = 0;
-    var animRunning = false;
-    function animateLines(duration) {
-      animUntil = Math.max(animUntil, performance.now() + duration);
-      if (animRunning) return;
-      animRunning = true;
-      function step(now) {
-        drawLines();
-        if (now < animUntil) {
-          requestAnimationFrame(step);
-        } else {
-          animRunning = false;
-          drawLines();
-        }
-      }
-      requestAnimationFrame(step);
-    }
-
-    function isHidden(node) {
-      return node.getClientRects().length === 0;
-    }
-
-    function drawLines() {
-      var rootRect = rootEl.getBoundingClientRect();
-      var offX = -rootRect.left;
-      var offY = -rootRect.top;
-      svg.innerHTML = "";
-
-      function draw(node) {
-        if (!node.open || isHidden(node.pill)) return;
-        var pRect = node.pill.getBoundingClientRect();
-        var startX = pRect.left + pRect.width / 2 + offX;
-        var startY = pRect.bottom + offY;
-
-        node.kids.forEach(function (kid) {
-          if (isHidden(kid.pill)) return;
-          var cRect = kid.pill.getBoundingClientRect();
-          var endX = cRect.left + cRect.width / 2 + offX;
-          var endY = cRect.top + offY;
-          var midY = (startY + endY) / 2;
-          var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-          path.setAttribute(
-            "d",
-            "M" + startX + "," + startY + " C " + startX + "," + midY + " " + endX + "," + midY + " " + endX + "," + endY
-          );
-          path.setAttribute("class", "tree-line");
-          svg.appendChild(path);
-          draw(kid);
-        });
-      }
-      draw(rootNode);
-    }
-
-    var drag = null;
-    var dragMoved = false;
-    wrap.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "touch" || e.button !== 0) return;
-      drag = { x: e.clientX, left: wrap.scrollLeft };
-      dragMoved = false;
-    });
-    window.addEventListener("pointermove", function (e) {
-      if (!drag) return;
-      var dx = e.clientX - drag.x;
-      if (!dragMoved && Math.abs(dx) > 5) {
-        dragMoved = true;
-        wrap.classList.add("is-dragging");
-      }
-      if (dragMoved) wrap.scrollLeft = drag.left - dx;
-    });
-    window.addEventListener("pointerup", function () {
-      drag = null;
-      wrap.classList.remove("is-dragging");
-    });
-    wrap.addEventListener("click", function (e) {
-      if (dragMoved) {
-        e.stopPropagation();
-        e.preventDefault();
-        dragMoved = false;
-      }
-    }, true);
-
-    rootEl.appendChild(rootNode.el);
-    drawLines();
-    window.addEventListener("resize", drawLines);
-    if (window.ResizeObserver) {
-      new ResizeObserver(function () { drawLines(); }).observe(rootEl);
-    }
-    rootEl.addEventListener("load", function () { drawLines(); }, true);
+  <script>
+    import "../scripts/book.js";
   </script>
 </Layout>
