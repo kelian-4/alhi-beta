@@ -117,8 +117,8 @@ const initials = (name: string) =>
                 <span>{initials(person.name)}</span>
               </div>
             )}
-            <p class="person-name">{person.name}</p>
-            {person.sub && <p class="person-role">{person.sub}</p>}
+            <p class={`person-name${person.name.length > 32 ? " is-xlong" : person.name.length > 24 ? " is-long" : person.name.length > 16 ? " is-medium" : ""}`}>{person.name}</p>
+            {person.sub && <p class={`person-role${person.sub.length > 32 ? " is-long" : ""}`}>{person.sub}</p>}
             {person.text && <p class="person-text">{person.text}</p>}
           </li>
         ))}
