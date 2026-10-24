@@ -41,7 +41,7 @@ const initials = (name: string) =>
       <div class="book-inner">
       <div class="book-cover-frame">
         <img class="book-cover-logo" src={`${base}/logo.png`} alt="" />
-        <p class="book-cover-foot">Archive de l'African Leadership Institute</p>
+        <p class="book-cover-foot">Africa Leadership Higher Institute</p>
       </div>
       </div>
     </div>
@@ -59,7 +59,6 @@ const initials = (name: string) =>
       </h2>
       <div class="book-ornament" aria-hidden="true"></div>
       <p class="book-title-meta">{`${page.students} ${page.students > 1 ? "étudiants" : "étudiant"} · ${page.filieres} ${page.filieres > 1 ? "filières" : "filière"}`}</p>
-      <p class="book-title-note">Archive fermée de l'institution</p>
       </div>
     </div>
   )
@@ -85,6 +84,22 @@ const initials = (name: string) =>
           ))}
         </ol>
       )}
+      </div>
+    </div>
+  )
+}
+
+{
+  page.type === "preface" && (
+    <div class="book-page book-paper">
+      <div class="book-inner book-preface">
+        <p class="book-eyebrow">Africa Leadership Higher Institute</p>
+        <h2 class="book-heading">{page.title}</h2>
+        <div class="book-ornament" aria-hidden="true"></div>
+        {page.paragraphs.map((text: string, i: number) => (
+          <p class={`book-prose${i === 0 ? " is-first" : ""}`}>{text}</p>
+        ))}
+        <footer class="book-folio">{page.folio}</footer>
       </div>
     </div>
   )

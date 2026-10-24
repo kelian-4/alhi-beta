@@ -3,6 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import BookPage from "../components/BookPage.astro";
 import "../styles/book.css";
 import { filiereLabel } from "../lib/labels.mjs";
+import { PREFACE_TITLE, prefaceParagraphs } from "../lib/book-text.mjs";
 import { loadPeriods, loadPeriodData } from "../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
@@ -19,8 +20,13 @@ function chunk<T>(list: T[]): T[][] {
 
 function buildBook(period: string) {
   const data = loadPeriodData(period);
-  const pages: any[] = [{ type: "cover" }, { type: "title" }, { type: "toc", entries: [] }];
-  const toc: { label: string; page: number }[] = [];
+  const pages: any[] = [
+    { type: "cover" },
+    { type: "title" },
+    { type: "toc", entries: [] },
+    { type: "preface", title: PREFACE_TITLE, paragraphs: prefaceParagraphs(period) },
+  ];
+  const toc: { label: string; page: number }[] = [{ label: PREFACE_TITLE, page: 3 }];
   const startsOnLeftPage = () => pages.length % 2 === 1;
   let counter = 0;
   const nextKey = () => `${period}-${counter++}`;
@@ -78,28 +84,36 @@ const books = periods.map(buildBook);
 const defaultPeriod = periods[periods.length - 1];
 ---
 
-<Layout title="Livre des promotions" protected={true} navActive="frise" fullBleed={true}>
+<Layout title="Livre des promotions" protected={true} navActive="book" fullBleed={true}>
   <div class="book-head">
     <p class="eyebrow-mono">Mémorial académique</p>
     <h1>Livre des promotions</h1>
-    <p>Feuillette le livre d'une promotion : tire un coin de page, utilise les flèches du clavier ou cherche un nom.</p>
+    <p>Choisis un livre sur l'étagère, puis feuillette-le : tire un coin de page, utilise les flèches du clavier ou cherche un nom.</p>
   </div>
 
-  <div class="book-toolbar">
-    <div class="book-tabs" role="group" aria-label="Promotion">
+  <div class="book-shelf" role="group" aria-label="Choisir une promotion">
+    <div class="book-shelf-row">
       {
-        books.map((b) => (
+        books.map((b, i) => (
           <button
             type="button"
-            class="book-tab"
+            class="book-tab book-spine"
             data-period={b.period}
+            data-variant={i % 4}
+            aria-label={`Promotion ${b.period}`}
             aria-pressed={b.period === defaultPeriod ? "true" : "false"}
           >
-            {b.period}
+            <span class="spine-band" aria-hidden="true" />
+            <span class="spine-title">{b.period}</span>
+            <span class="spine-band" aria-hidden="true" />
           </button>
         ))
       }
     </div>
+    <div class="book-shelf-plank" aria-hidden="true"></div>
+  </div>
+
+  <div class="book-toolbar">
     <div class="book-search">
       <label class="sr-only" for="book-search-input">Rechercher une personne</label>
       <input id="book-search-input" type="search" placeholder="Rechercher un nom…" autocomplete="off" />

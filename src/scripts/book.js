@@ -38,6 +38,8 @@ function refresh() {
   if (landscape && i === 0) state = "cover";
   else if (landscape && i >= total - 1) state = "back";
   container().dataset.state = state;
+  container().dataset.orientation = landscape ? "landscape" : "portrait";
+  container().dataset.edge = i === 0 ? "start" : i >= total - 1 ? "end" : "mid";
 
   let label;
   if (i === 0) label = "Couverture";
@@ -80,6 +82,11 @@ function onState(event) {
   }
   const landscape = flip.getOrientation() === "landscape";
   if (landscape && flip.getCurrentPageIndex() === 0) container().dataset.state = "open";
+}
+
+function centerSpine(tab) {
+  const row = tab.parentElement;
+  row.scrollTo({ left: tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
 }
 
 function openBook(period) {
@@ -128,6 +135,8 @@ function openBook(period) {
   flip.on("changeOrientation", refresh);
   flip.on("changeState", onState);
   refresh();
+  const active = tabs.find((t) => t.dataset.period === period);
+  if (active) centerSpine(active);
 }
 
 function jumpTo(page) {
