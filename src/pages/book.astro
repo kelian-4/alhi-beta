@@ -4,6 +4,7 @@ import BookPage from "../components/BookPage.astro";
 import "../styles/book.css";
 import { filiereLabel } from "../lib/labels.mjs";
 import { PREFACE_TITLE, prefaceParagraphs } from "../lib/book-text.mjs";
+import { buildShelfRows } from "../lib/shelf.mjs";
 import { loadPeriods, loadPeriodData } from "../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
@@ -81,37 +82,72 @@ function buildBook(period: string) {
 
 const periods = loadPeriods().slice().sort();
 const books = periods.map(buildBook);
-const defaultPeriod = periods[periods.length - 1];
+const shelfRows = buildShelfRows(periods);
 ---
 
 <Layout title="Livre des promotions" protected={true} navActive="book" fullBleed={true}>
   <div class="book-head">
     <p class="eyebrow-mono">Mémorial académique</p>
     <h1>Livre des promotions</h1>
-    <p>Choisis un livre sur l'étagère, puis feuillette-le : tire un coin de page, utilise les flèches du clavier ou cherche un nom.</p>
+    <p>Choisis un livre sur l'étagère : il vient se poser devant toi. Feuillette-le en tirant un coin de page, avec les flèches du clavier, ou cherche un nom.</p>
   </div>
 
-  <div class="book-shelf" role="group" aria-label="Choisir une promotion">
-    <div class="book-shelf-row">
-      {
-        books.map((b, i) => (
-          <button
-            type="button"
-            class="book-tab book-spine"
-            data-period={b.period}
-            data-variant={i % 4}
-            aria-label={`Promotion ${b.period}`}
-            aria-pressed={b.period === defaultPeriod ? "true" : "false"}
-          >
-            <span class="spine-band" aria-hidden="true" />
-            <span class="spine-title">{b.period}</span>
-            <span class="spine-band" aria-hidden="true" />
-          </button>
-        ))
-      }
+  <div class="library-wrap" id="library-wrap" data-mode="shelf">
+    <div class="library" id="library" style={`--rows:${shelfRows.length}`}>
+      <div class="lib-wall"></div>
+      <div class="lib-sign" aria-hidden="true">Archives · Promotions</div>
+
+      <div class="lib-case" role="group" aria-label="Bibliothèque des promotions">
+        {
+          shelfRows.map((row) => (
+            <div class="lib-row">
+              <div class="lib-books">
+                {
+                  row.items.map((item: any) =>
+                    item.type === "promo" ? (
+                      <button
+                        type="button"
+                        class="book-spine"
+                        data-period={item.period}
+                        data-variant={item.variant}
+                        style={`--w:${item.w};--h:${item.h}`}
+                        aria-label={`Prendre le livre de la promotion ${item.period}`}
+                      >
+                        <span class="spine-band" aria-hidden="true" />
+                        <span class="spine-title">{item.period}</span>
+                        <span class="spine-band" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span
+                        class={`lib-filler${item.band ? " has-band" : ""}`}
+                        style={`--w:${item.w};--h:${item.h};--c:${item.color}`}
+                        aria-hidden="true"
+                      />
+                    )
+                  )
+                }
+              </div>
+              <div class="lib-plank"></div>
+            </div>
+          ))
+        }
+      </div>
+
+      <div class="lib-table" aria-hidden="true">
+        <div class="lib-lamp"><span class="lamp-shade"></span><span class="lamp-arm"></span><span class="lamp-base"></span></div>
+        <div class="lib-pile"><span></span><span></span><span></span></div>
+      </div>
+      <div class="lib-glow" aria-hidden="true"></div>
+      <div class="lib-book-shadow" aria-hidden="true"></div>
+
+      <div class="book-stage" id="book-stage" tabindex="-1"></div>
+      <button type="button" class="lib-return" id="book-return">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        <span>Reposer le livre</span>
+      </button>
     </div>
-    <div class="book-shelf-plank" aria-hidden="true"></div>
   </div>
+  <noscript><p class="book-noscript">JavaScript est nécessaire pour feuilleter le livre.</p></noscript>
 
   <div class="book-toolbar">
     <div class="book-search">
@@ -120,9 +156,6 @@ const defaultPeriod = periods[periods.length - 1];
       <ul class="book-results" id="book-results" hidden></ul>
     </div>
   </div>
-
-  <div class="book-stage" id="book-stage"></div>
-  <noscript><p class="book-noscript">JavaScript est nécessaire pour feuilleter le livre.</p></noscript>
 
   <div class="book-controls">
     <button type="button" class="book-nav" id="book-prev">

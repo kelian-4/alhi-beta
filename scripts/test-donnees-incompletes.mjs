@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { syncDrive } from "./sync-drive.mjs";
 import { cleanLabel, filiereLabel } from "../src/lib/labels.mjs";
+import { buildShelfRows, rowWidth, SHELF_INNER, PROMOS_PER_ROW, MIN_ROWS } from "../src/lib/shelf.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = path.resolve(HERE, "..");
@@ -39,6 +40,24 @@ console.log("Test des donnees incompletes\n");
   assert.equal(filiereLabel("Prepa_Business_12"), "Prepa Business 12");
   assert.equal(filiereLabel(undefined), "");
   ok("filieres : le suffixe _1 / _2 devient 1ère / 2ème année a l'affichage, sans suffixe le nom est simplement nettoye");
+}
+
+{
+  for (const n of [0, 1, 2, 6, 7, 13, 30]) {
+    const periods = Array.from({ length: n }, (_, i) => `${2025 + i}-${2026 + i}`);
+    const rows = buildShelfRows(periods);
+    const shown = rows.flatMap((r) => r.items.filter((i) => i.type === "promo").map((i) => i.period));
+    assert.deepEqual(shown, periods, `ordre ou presence des promotions (${n})`);
+    assert.ok(rows.length >= MIN_ROWS, `au moins ${MIN_ROWS} rangees (${n})`);
+    for (const row of rows) assert.ok(rowWidth(row) <= SHELF_INNER + 0.05, `rangee trop large (${n}) : ${rowWidth(row)}`);
+    const promoRows = rows.filter((r) => r.promos > 0);
+    assert.equal(PROMOS_PER_ROW, 6);
+    assert.equal(promoRows.length, Math.ceil(n / 6), `rangees de promotions (${n})`);
+    assert.equal(rows[0].promos, 0, "la 1re rangee est decorative");
+    assert.equal(rows[rows.length - 1].promos, 0, "la derniere rangee est decorative");
+    assert.deepEqual(buildShelfRows(periods), rows, "generation deterministe");
+  }
+  ok("etagere : promotions toutes presentes et dans l'ordre, aucune rangee ne depasse la largeur, une rangee de plus tous les 6 livres, rangees du haut et du bas decoratives");
 }
 
 {
