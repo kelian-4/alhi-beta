@@ -85,15 +85,9 @@ const books = periods.map(buildBook);
 const shelfRows = buildShelfRows(periods);
 ---
 
-<Layout title="Livre des promotions" protected={true} navActive="book" fullBleed={true}>
-  <div class="book-head">
-    <p class="eyebrow-mono">Mémorial académique</p>
-    <h1>Livre des promotions</h1>
-    <p>Choisis un livre sur l'étagère : il vient se poser devant toi. Feuillette-le en tirant un coin de page, avec les flèches du clavier, ou cherche un nom.</p>
-  </div>
-
-  <div class="library-wrap" id="library-wrap" data-mode="shelf">
-    <div class="library" id="library" style={`--rows:${shelfRows.length}`}>
+<Layout title="Livre des promotions" protected={true} navActive="book" fullBleed={true} hideFooter={true}>
+  <div class="library" id="library" data-mode="shelf" style={`--rows:${shelfRows.length}`}>
+    <div class="lib-room">
       <div class="lib-wall"></div>
       <div class="lib-sign" aria-hidden="true">Archives · Promotions</div>
 
@@ -133,40 +127,42 @@ const shelfRows = buildShelfRows(periods);
         }
       </div>
 
-      <div class="lib-table" aria-hidden="true">
-        <div class="lib-lamp"><span class="lamp-shade"></span><span class="lamp-arm"></span><span class="lamp-base"></span></div>
-        <div class="lib-pile"><span></span><span></span><span></span></div>
-      </div>
+      <div class="lib-table" aria-hidden="true"></div>
       <div class="lib-glow" aria-hidden="true"></div>
-      <div class="lib-book-shadow" aria-hidden="true"></div>
+    </div>
 
-      <div class="book-stage" id="book-stage" tabindex="-1"></div>
-      <button type="button" class="lib-return" id="book-return">
+    <div class="lib-desk" aria-hidden="true"></div>
+    <p class="lib-hint">Choisis un livre sur l'étagère</p>
+
+    <div class="book-stage" id="book-stage" tabindex="-1"></div>
+
+    <button type="button" class="lib-return" id="book-return" aria-label="Reposer le livre sur l'étagère">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      <span>Reposer le livre</span>
+    </button>
+
+    <div class="hud-search">
+      <div class="book-search">
+        <label class="sr-only" for="book-search-input">Rechercher une personne</label>
+        <input id="book-search-input" type="search" placeholder="Rechercher un nom…" autocomplete="off" />
+        <ul class="book-results" id="book-results" hidden></ul>
+      </div>
+    </div>
+
+    <div class="hud-controls">
+      <button type="button" class="book-nav" id="book-prev" aria-label="Page précédente">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-        <span>Reposer le livre</span>
+        <span>Page précédente</span>
+      </button>
+      <span class="book-indicator" id="book-indicator" aria-live="polite"></span>
+      <button type="button" class="book-nav" id="book-next" aria-label="Page suivante">
+        <span>Page suivante</span>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
       </button>
     </div>
-  </div>
-  <noscript><p class="book-noscript">JavaScript est nécessaire pour feuilleter le livre.</p></noscript>
 
-  <div class="book-toolbar">
-    <div class="book-search">
-      <label class="sr-only" for="book-search-input">Rechercher une personne</label>
-      <input id="book-search-input" type="search" placeholder="Rechercher un nom…" autocomplete="off" />
-      <ul class="book-results" id="book-results" hidden></ul>
-    </div>
-  </div>
-
-  <div class="book-controls">
-    <button type="button" class="book-nav" id="book-prev">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-      <span>Page précédente</span>
-    </button>
-    <span class="book-indicator" id="book-indicator" aria-live="polite"></span>
-    <button type="button" class="book-nav" id="book-next">
-      <span>Page suivante</span>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-    </button>
+    <p class="lib-credit">Texture du bois : BabylonJS/Assets · CC BY 4.0</p>
+    <noscript><p class="book-noscript">JavaScript est nécessaire pour feuilleter le livre.</p></noscript>
   </div>
 
   <div id="book-sources" hidden>

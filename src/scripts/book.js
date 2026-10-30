@@ -1,7 +1,7 @@
 import { PageFlip } from "page-flip/dist/js/page-flip.module.js";
 
-const wrap = document.getElementById("library-wrap");
 const library = document.getElementById("library");
+const wrap = library;
 const stage = document.getElementById("book-stage");
 const sources = document.getElementById("book-sources");
 const spines = Array.from(document.querySelectorAll(".book-spine"));
@@ -122,9 +122,9 @@ function openBook(period) {
     height: 600,
     size: "stretch",
     minWidth: 260,
-    maxWidth: 500,
+    maxWidth: 640,
     minHeight: 354,
-    maxHeight: 682,
+    maxHeight: 873,
     showCover: true,
     usePortrait: true,
     mobileScrollSupport: false,
@@ -163,18 +163,31 @@ function coverRect() {
 
 function buildFly(tab, period, target, spine) {
   const box = library.getBoundingClientRect();
+  const style = getComputedStyle(library);
+  const P = parseFloat(style.perspective) || 1800;
+  const [ox, oy] = style.perspectiveOrigin.split(" ").map(parseFloat);
+
   const W = target.width;
   const H = target.height;
-  const s0 = spine.height / H;
-  const T = spine.width / s0;
+  const st = spine.height / H;
+  const T = spine.width / st;
+
+  const s0 = (st * P) / (P + (st * W) / 2);
+  const m0 = st / s0;
+  const se = P / (P + T / 2);
+
+  const spineCenter = { x: spine.left - box.left + spine.width / 2, y: spine.top - box.top + spine.height / 2 };
+  const targetCenter = { x: target.left - box.left + W / 2, y: target.top - box.top + H / 2 };
+  const start = { x: ox + (spineCenter.x - ox) / m0, y: oy + (spineCenter.y - oy) / m0 };
+  const end = { x: ox + (targetCenter.x - ox) * se, y: oy + (targetCenter.y - oy) * se };
 
   const el = document.createElement("div");
   el.className = "fly";
   Object.assign(el.style, {
     width: T + "px",
     height: H + "px",
-    left: target.left - box.left + W / 2 - T / 2 + "px",
-    top: target.top - box.top + "px",
+    left: targetCenter.x - T / 2 + "px",
+    top: targetCenter.y - H / 2 + "px",
   });
 
   const spineFace = tab.cloneNode(true);
@@ -188,7 +201,7 @@ function buildFly(tab, period, target, spine) {
     height: spine.height + "px",
     left: (T - spine.width) / 2 + "px",
     top: (H - spine.height) / 2 + "px",
-    transform: "translateZ(" + W / 2 + "px) scale(" + 1 / s0 + ")",
+    transform: "translateZ(" + W / 2 + "px) scale(" + 1 / st + ")",
   });
 
   const cover = sources.querySelector('[data-period="' + period + '"] .book-cover');
@@ -205,20 +218,32 @@ function buildFly(tab, period, target, spine) {
   el.append(spineFace, coverFace);
   library.appendChild(el);
 
-  const dx = spine.left + spine.width / 2 - (target.left + W / 2);
-  const dy = spine.top + spine.height / 2 - (target.top + H / 2);
+  const sx = start.x - targetCenter.x;
+  const sy = start.y - targetCenter.y;
   const mid = s0 + (1 - s0) * 0.5;
+  const at = (x, y, z, k, r) => "translate3d(" + x + "px, " + y + "px, " + z + "px) scale3d(" + k + ", " + k + ", " + k + ") rotateY(" + r + "deg)";
   const keyframes = [
-    { transform: "translate3d(" + dx + "px, " + dy + "px, 0px) scale(" + s0 + ") rotateY(0deg)", offset: 0 },
-    { transform: "translate3d(" + dx + "px, " + dy + "px, 240px) scale(" + s0 + ") rotateY(0deg)", offset: 0.22 },
-    { transform: "translate3d(" + dx * 0.5 + "px, " + (dy * 0.5 - 40) + "px, 340px) scale(" + mid + ") rotateY(-55deg)", offset: 0.6 },
-    { transform: "translate3d(0px, 0px, 0px) scale(1) rotateY(-90deg)", offset: 1 },
+    { transform: at(sx, sy, 0, s0, 0), offset: 0 },
+    { transform: at(sx, sy, 240, s0, 0), offset: 0.22 },
+    { transform: at(sx * 0.5, sy * 0.5 - 40, 340, mid, -55), offset: 0.6 },
+    { transform: at(end.x - targetCenter.x, end.y - targetCenter.y, 0, se, -90), offset: 1 },
   ];
   return { el, keyframes };
 }
 
-async function fly(tab, period, target, direction) {
-  const spine = tab.getBoundingClientRect();
+function restRect(tab) {
+  const room = library.querySelector(".lib-room");
+  room.style.transition = "none";
+  room.style.transform = "none";
+  const rect = tab.getBoundingClientRect();
+  void room.offsetHeight;
+  room.style.transform = "";
+  void room.offsetHeight;
+  room.style.transition = "";
+  return rect;
+}
+
+async function fly(tab, period, target, direction, spine) {
   const { el, keyframes } = buildFly(tab, period, target, spine);
   const animation = el.animate(keyframes, {
     duration: FLIGHT_TIME,
@@ -237,15 +262,15 @@ async function fly(tab, period, target, direction) {
 async function takeBook(tab) {
   if (mode !== "shelf") return;
   const period = tab.dataset.period;
+  const spine = tab.getBoundingClientRect();
   setMode("taking");
-  wrap.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   openBook(period);
   current = { tab, period };
   await frames(3);
   if (reduceMotion) {
     tab.style.visibility = "hidden";
   } else {
-    const flight = fly(tab, period, coverRect(), "normal");
+    const flight = fly(tab, period, coverRect(), "normal", spine);
     tab.style.visibility = "hidden";
     await flight;
   }
@@ -263,8 +288,9 @@ async function putBack() {
   refresh();
   await frames(2);
   const target = coverRect();
+  const spine = restRect(tab);
   setMode("returning");
-  if (!reduceMotion) await fly(tab, period, target, "reverse");
+  if (!reduceMotion) await fly(tab, period, target, "reverse", spine);
   tab.style.visibility = "";
   closeBook();
   current = null;

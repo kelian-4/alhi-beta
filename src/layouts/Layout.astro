@@ -5,6 +5,7 @@ interface Props {
   title: string;
   protected?: boolean;
   fullBleed?: boolean;
+  hideFooter?: boolean;
   navActive?: "book" | "cours" | null;
 }
 
@@ -12,6 +13,7 @@ const {
   title,
   protected: isProtected = false,
   fullBleed = false,
+  hideFooter = false,
   navActive = null,
 } = Astro.props;
 const base = import.meta.env.BASE_URL;
@@ -69,6 +71,8 @@ const base = import.meta.env.BASE_URL;
       )
     }
 
+    {
+      !hideFooter && (
     <footer class="site-footer">
       <div class="container">
         <div class="footer-top">
@@ -81,6 +85,8 @@ const base = import.meta.env.BASE_URL;
         <div class="footer-fine">© 2026 African Leadership Institute — Tous droits réservés. Projet "Archive".</div>
       </div>
     </footer>
+      )
+    }
 
     {
       isProtected && (

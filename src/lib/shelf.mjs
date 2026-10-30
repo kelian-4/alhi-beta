@@ -1,13 +1,13 @@
-export const SHELF_INNER = 66;
+export const SHELF_INNER = 150;
 export const PROMOS_PER_ROW = 6;
 export const MIN_ROWS = 3;
 
 const GAP = 0.2;
 const PROMO_SIZES = [
-  { w: 5.4, h: 14.5 },
-  { w: 6.2, h: 16 },
-  { w: 5, h: 13.5 },
-  { w: 5.7, h: 15.2 },
+  { w: 6.2, h: 15.6 },
+  { w: 7, h: 17.2 },
+  { w: 5.8, h: 14.8 },
+  { w: 6.6, h: 16.4 },
 ];
 const COLORS = ["#6b3a2a", "#2f4a3b", "#27384f", "#8a6a2b", "#5a2b3a", "#3b3b45", "#7a4a2e", "#33493f", "#4a3a5c", "#a08a5a"];
 
