@@ -1,0 +1,50 @@
+---
+import Layout from "../layouts/Layout.astro";
+import floorWood from "../assets/library/wood.webp";
+import "../styles/museum.css";
+import { loadPeriods } from "../lib/data.mjs";
+
+const base = import.meta.env.BASE_URL;
+const museumData = JSON.stringify({
+  periods: loadPeriods(),
+  promoBase: `${base}/promo`,
+  floorTexture: floorWood.src,
+}).replace(/</g, "\\u003c");
+---
+
+<Layout title="Musée des promotions" protected={true} fullBleed={true} hideFooter={true}>
+  <div class="museum" id="museum">
+    <canvas class="museum-canvas" aria-label="Hall du musée des promotions"></canvas>
+    <div class="museum-cross" aria-hidden="true"></div>
+    <div class="museum-prompt" id="museum-prompt" role="status"></div>
+    <div class="museum-toast" id="museum-toast" role="status"></div>
+
+    <div class="museum-start">
+      <div class="museum-card">
+        <h1>Hall des promotions</h1>
+        <p class="museum-help-desktop">
+          Cliquez pour entrer. Déplacez-vous avec Z Q S D ou les touches fléchées haut et bas, regardez autour de vous avec la
+          souris, tournez avec les flèches gauche et droite. Approchez-vous d'une porte puis appuyez sur E ou cliquez pour entrer.
+          Échap pour faire une pause.
+        </p>
+        <p class="museum-help-touch">
+          Glissez le doigt à gauche de l'écran pour avancer, à droite pour regarder autour de vous. Touchez une porte proche de
+          vous pour entrer.
+        </p>
+        <button type="button" id="museum-enter">Entrer dans le musée</button>
+      </div>
+    </div>
+
+    <div class="museum-fallback">
+      <p>Votre navigateur ne peut pas afficher le musée en 3D.</p>
+      <p><a href={`${base}/book`}>Ouvrir le Book</a> · <a href={`${base}/cours`}>Consulter les Cours</a></p>
+    </div>
+
+    <p class="museum-credit">Texture du bois : BabylonJS/Assets · CC BY 4.0</p>
+  </div>
+
+  <script id="museum-data" type="application/json" is:inline set:html={museumData}></script>
+  <script>
+    import "../museum/main.js";
+  </script>
+</Layout>
