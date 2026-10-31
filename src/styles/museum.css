@@ -56,5 +56,6 @@
   gap: 0.6rem; padding: 1rem; background: var(--color-bg); text-align: center; font-family: var(--font-main);
 }
 .museum-fallback a { color: var(--color-red); }
+.museum-fallback-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1rem; }
 .museum.no-webgl .museum-fallback { display: flex; }
 .museum.no-webgl .museum-canvas { display: none; }

@@ -1,8 +1,8 @@
-wood.webp et wood-h.webp
+wood.webp
 
 Texture de bois (noyer) tiree de BabylonJS/Assets, fichier textures/woodAlbedo.png.
 Source : https://github.com/BabylonJS/Assets
 Licence : Creative Commons Attribution 4.0 International (CC BY 4.0)
           https://creativecommons.org/licenses/by/4.0/
 
-Modifications : conversion en WebP ; wood-h.webp est la meme image tournee de 90 degres.
+Modifications : conversion en WebP.

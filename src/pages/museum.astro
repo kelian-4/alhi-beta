@@ -5,14 +5,15 @@ import "../styles/museum.css";
 import { loadPeriods } from "../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
+const periods = loadPeriods();
 const museumData = JSON.stringify({
-  periods: loadPeriods(),
+  periods,
   promoBase: `${base}/promo`,
   floorTexture: floorWood.src,
 }).replace(/</g, "\\u003c");
 ---
 
-<Layout title="Musée des promotions" protected={true} fullBleed={true} hideFooter={true}>
+<Layout title="Musée des promotions" protected={true} navActive="museum" fullBleed={true} hideFooter={true}>
   <div class="museum" id="museum">
     <canvas class="museum-canvas" aria-label="Hall du musée des promotions"></canvas>
     <div class="museum-cross" aria-hidden="true"></div>
@@ -37,7 +38,10 @@ const museumData = JSON.stringify({
 
     <div class="museum-fallback">
       <p>Votre navigateur ne peut pas afficher le musée en 3D.</p>
-      <p><a href={`${base}/book`}>Ouvrir le Book</a> · <a href={`${base}/cours`}>Consulter les Cours</a></p>
+      <p class="museum-fallback-links">
+        {periods.map((period) => <a href={`${base}/promo/${period}`}>{period}</a>)}
+        <a href={`${base}/cours`}>Cours</a>
+      </p>
     </div>
 
     <p class="museum-credit">Texture du bois : BabylonJS/Assets · CC BY 4.0</p>
