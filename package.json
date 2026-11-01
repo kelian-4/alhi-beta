@@ -28,7 +28,11 @@
     "@fontsource/inter": "^5.3.0",
     "@fontsource/newsreader": "^5.3.0",
     "astro": "^4.16.19",
+    "gsap": "3.15.0",
     "read-excel-file": "^9.3.12",
-    "three": "0.182.0"
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.186.0"
   }
 }
