@@ -7,7 +7,7 @@ const catalog = await buildMuseumCatalog({ base });
 const museumData = JSON.stringify(catalog).replace(/</g, "\\u003c");
 ---
 
-<Layout title="Musée des promotions" protected={true} navActive="museum" fullBleed={true} hideFooter={true}>
+<Layout title="Musée des promotions" protected={true} hideNav={true} fullBleed={true} hideFooter={true}>
   <div id="app"></div>
 
   <div class="museum-fallback" id="museum-fallback" hidden>

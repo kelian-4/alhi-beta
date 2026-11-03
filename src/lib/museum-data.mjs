@@ -10,8 +10,53 @@ export const WALL_COLORS = ["#d0c4ac", "#b6c1a7", "#b1afa9"];
 export const FRAME_BOX = {
   portrait: { width: 0.42, height: 0.52 },
   group: { width: 1.5, height: 1 },
+  hall: { width: 1.7, height: 1.1 },
 };
-const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2 };
+const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2 };
+
+export const BRAND_PAINTINGS = [
+  {
+    file: "hero-statues.webp",
+    title: { fr: "Mémorial académique", en: "Academic memorial" },
+    author: { fr: "Archive de l'African Leadership Institute", en: "Archive of the African Leadership Institute" },
+    description: {
+      fr: "La mémoire académique et humaine de nos promotions.",
+      en: "The academic and human memory of our classes.",
+    },
+  },
+  {
+    file: "institution.webp",
+    title: { fr: "Bâtir l'excellence et le leadership en Afrique", en: "Building excellence and leadership in Africa" },
+    author: { fr: "L'institution et sa vocation", en: "The institution and its mission" },
+    description: {
+      fr: "Statue de marbre observant l'horizon à la longue-vue.",
+      en: "A marble statue gazing at the horizon through a spyglass.",
+    },
+  },
+  {
+    file: "archives.webp",
+    title: { fr: "Un registre pérenne de notre trajectoire", en: "A lasting record of our journey" },
+    author: { fr: "Patrimoine et transmission", en: "Heritage and transmission" },
+    description: {
+      fr: "Main de marbre tenant un compas au-dessus d'un rouleau.",
+      en: "A marble hand holding a compass above a scroll.",
+    },
+  },
+  {
+    file: "communaute.webp",
+    title: { fr: "Gardiens et héritiers d'une vision partagée", en: "Guardians and heirs of a shared vision" },
+    author: { fr: "Aux membres de la communauté", en: "To the members of the community" },
+    description: {
+      fr: "Sphère armillaire sur un piédestal de marbre.",
+      en: "An armillary sphere on a marble pedestal.",
+    },
+  },
+  {
+    file: "band.webp",
+    title: { fr: "African Leadership Institute", en: "African Leadership Institute" },
+    author: { fr: "Depuis 2024", en: "Since 2024" },
+  },
+];
 const DIRECTION = { id: "direction", name: { fr: "Direction", en: "Administration" } };
 const GROUP_TITLE = { fr: "Photo de groupe", en: "Group photo" };
 
@@ -116,8 +161,28 @@ export async function buildPeriodCatalog(period, { root = getDataRoot(), base = 
   return { id: period, label: period, sections, artworks };
 }
 
-export async function buildMuseumCatalog({ root = getDataRoot(), base = "" } = {}) {
+export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT_ROOT, "public", "brand") } = {}) {
+  const paintings = [];
+  for (const brand of BRAND_PAINTINGS) {
+    const size = fitBox("hall", await imageSize(brandDir, brand.file));
+    const entry = (lang) => {
+      const out = { title: brand.title[lang], author: brand.author[lang] };
+      if (brand.description) out.description = brand.description[lang];
+      return out;
+    };
+    paintings.push({
+      id: `hall/${brand.file.replace(/\.[^.]+$/, "")}`,
+      texts: { fr: entry("fr"), en: entry("en") },
+      section: "hall",
+      image: `${base}/brand/${brand.file}`,
+      ...size,
+    });
+  }
+  return { paintings };
+}
+
+export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir } = {}) {
   const periods = [];
   for (const period of loadPeriods(root)) periods.push(await buildPeriodCatalog(period, { root, base }));
-  return { periods };
+  return { periods, hall: await buildHallCatalog({ base, brandDir }) };
 }

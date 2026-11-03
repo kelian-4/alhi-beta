@@ -6,7 +6,7 @@ export interface MapRoom {
   bounds: RoomBounds;
   barrierDistance: number;
   doorWidth: number;
-  doors: readonly WallId[];
+  openings: readonly { wall: WallId; offset: number }[];
   artWalls: readonly WallId[];
   walls: Record<WallId, Wall>;
   artworks: readonly PlacedArtwork[];
@@ -88,13 +88,13 @@ export function drawRoom(ctx: CanvasRenderingContext2D, room: MapRoom, p: MapPro
   ctx.beginPath();
   for (const id of WALL_IDS) {
     const wall = room.walls[id];
-    const ends = room.doors.includes(id)
-      ? [
-          [-wall.length / 2, -room.doorWidth / 2],
-          [room.doorWidth / 2, wall.length / 2],
-        ]
-      : [[-wall.length / 2, wall.length / 2]];
-    for (const [from, to] of ends) {
+    const edges = [-wall.length / 2];
+    for (const opening of room.openings.filter((item) => item.wall === id).sort((a, b) => a.offset - b.offset)) {
+      edges.push(opening.offset - room.doorWidth / 2, opening.offset + room.doorWidth / 2);
+    }
+    edges.push(wall.length / 2);
+    for (let index = 0; index < edges.length; index += 2) {
+      const [from, to] = [edges[index], edges[index + 1]];
       const a = wall.center.clone().addScaledVector(wall.right, from);
       const b = wall.center.clone().addScaledVector(wall.right, to);
       ctx.moveTo(p.x(a.x), p.y(a.z));

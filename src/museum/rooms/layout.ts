@@ -99,7 +99,7 @@ function footprint(artwork: Artwork): number {
   return extent.left + extent.right;
 }
 
-function centerHeightFor(artwork: Artwork, options: LayoutOptions): number | null {
+export function centerHeightFor(artwork: Artwork, options: LayoutOptions): number | null {
   const halfOuterHeight = artwork.height / 2 + frameWidthFor(artwork);
   const preferred = Math.max(options.defaultCenterHeight, options.minBottom + halfOuterHeight);
   const highest = options.height - MIN_TOP_CLEARANCE - halfOuterHeight;

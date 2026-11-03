@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
+import { BRAND_PAINTINGS, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
+import { DOOR_SPACING, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpawn, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { initialsOf } from "../src/museum/utils/initials.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -186,6 +187,93 @@ console.log("Test du musee\n");
   assert.deepEqual(all.periods.map((p) => p.id), ["2098-2099", "2099-2100"]);
   ok("promotion vide : aucune salle, aucune erreur ; promotions listees dans l'ordre");
   fs.rmSync(root, { recursive: true, force: true });
+}
+
+{
+  const art = (id, width, height = 0.6) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height });
+  const input = (doorCount, paintings) => ({
+    doors: Array.from({ length: doorCount }, (_, i) => ({ id: `promo:${2025 + i}`, label: `${2025 + i}` })),
+    paintings,
+    footprint: (a) => a.width + 0.9,
+    extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
+    centerHeight: (a) => (a.id.startsWith("tall") ? null : 1.55),
+    minGap: 0.5,
+  });
+  const works = [art("a", 1.7), art("b", 1.7), art("c", 0.8, 1.1), art("d", 1.7), art("e", 1.2)];
+
+  for (const n of [0, 1, 2, 6, 7, 12, 30]) {
+    const hall = planHall(input(n, works));
+    assert.equal(hall.openings.length, n);
+    assert.equal(new Set(hall.openings.map((o) => o.id)).size, n);
+    assert.ok(hall.openings.every((o) => o.wall === "nord" && o.leaf === true));
+    hall.openings.forEach((o, i) => i > 0 && near(o.offset - hall.openings[i - 1].offset, DOOR_SPACING));
+    if (n > 0) near(hall.openings[0].offset, -hall.openings.at(-1).offset);
+    assert.deepEqual(Object.keys(hall.labels), hall.openings.map((o) => o.id));
+    const width = hall.bounds.east - hall.bounds.west;
+    const depth = hall.bounds.south - hall.bounds.north;
+    assert.ok(width >= HALL_MIN_WIDTH && depth >= HALL_MIN_DEPTH);
+    assert.ok(hall.openings.every((o) => Math.abs(o.offset) + 0.6 < width / 2));
+    near(hall.bounds.west, -hall.bounds.east);
+    near(hall.layout.width, width);
+    near(hall.layout.depth, depth);
+  }
+  assert.ok(planHall(input(12, works)).layout.width >= 12 * DOOR_SPACING);
+  ok("hall : une porte par promotion, centrees et espacees, ids uniques, hall qui s'agrandit (0 a 30 promotions)");
+
+  const hall = planHall(input(3, works));
+  assert.deepEqual(hall.layout.placed.map((p) => p.artwork.id).sort(), ["a", "b", "c", "d", "e"]);
+  assert.ok(hall.layout.placed.every((p) => p.wall !== "nord" && p.centerHeight === 1.55));
+  for (const wall of ["sud", "ovest", "est"]) {
+    const length = wall === "sud" ? hall.layout.width : hall.layout.depth;
+    const items = hall.layout.placed.filter((p) => p.wall === wall).sort((x, y) => x.position - y.position);
+    items.forEach((p, i) => {
+      const left = p.position - (p.artwork.width / 2 + 0.05);
+      const right = p.position + (p.artwork.width / 2 + 0.9);
+      assert.ok(left >= -length / 2 + 0.5 - 1e-9 && right <= length / 2 - 0.5 + 1e-9, `${wall}: hors du mur`);
+      if (i > 0) {
+        const prev = items[i - 1];
+        assert.ok(left - (prev.position + (prev.artwork.width / 2 + 0.9)) >= 0.5 - 1e-9, `${wall}: tableaux trop proches`);
+      }
+    });
+  }
+  assert.deepEqual(hall.layout.artWalls.sort(), [...new Set(hall.layout.placed.map((p) => p.wall))].sort());
+  assert.ok(!hall.layout.artWalls.includes("nord"));
+  ok("hall : chaque tableau accroche une fois, jamais sur le mur des portes, dans les murs, espaces d'au moins l'ecart minimal");
+
+  const withTall = planHall(input(2, [...works, art("tall-1", 1)]));
+  assert.equal(withTall.layout.placed.length, 5);
+  assert.deepEqual(planHall(input(3, works)), planHall(input(3, works)));
+  const none = planHall(input(2, []));
+  assert.deepEqual({ p: none.layout.placed, w: none.layout.artWalls }, { p: [], w: [] });
+  assert.equal(planHall(input(0, works)).openings.length, 0);
+  ok("hall : tableau sans hauteur d'accroche ignore, resultat deterministe, hall sans tableau ou sans porte");
+
+  const spawn = hallSpawn(hall);
+  assert.ok(spawn.z < hall.bounds.south && spawn.z > hall.bounds.north && spawn.lookZ === hall.bounds.north);
+  const id = hall.openings[1].id;
+  const back = doorSpawn(hall, id);
+  near(back.x, hall.openings[1].offset);
+  assert.ok(back.z > hall.bounds.north && back.z < hall.bounds.south && back.lookZ === hall.bounds.south && back.lookX === back.x);
+  assert.equal(doorSpawn(hall, "inconnue").x, 0);
+  ok("hall : arrivee face aux portes, retour devant la porte d'ou l'on vient, regard vers l'interieur du hall");
+
+  const catalogHall = await buildHallCatalog({ base: "/b" });
+  assert.equal(catalogHall.paintings.length, BRAND_PAINTINGS.length);
+  assert.equal(new Set(catalogHall.paintings.map((p) => p.id)).size, BRAND_PAINTINGS.length);
+  for (const [i, p] of catalogHall.paintings.entries()) {
+    assert.equal(p.section, "hall");
+    assert.equal(p.image, `/b/brand/${BRAND_PAINTINGS[i].file}`);
+    assert.ok(p.width <= 1.7 + 1e-9 && p.height <= 1.1 + 1e-9, `tableau trop grand : ${p.width} x ${p.height}`);
+    const meta = await sharp(path.join(PROJECT, "public", "brand", BRAND_PAINTINGS[i].file)).metadata();
+    near(p.width / p.height, meta.width / meta.height, 0.01);
+    assert.ok(p.texts.fr.title && p.texts.en.title && p.texts.fr.title !== "" );
+  }
+  const portrait = catalogHall.paintings.find((p) => p.id === "hall/communaute");
+  assert.ok(portrait.height > portrait.width);
+  assert.deepEqual(JSON.parse(JSON.stringify(catalogHall)), catalogHall);
+  const whole = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
+  assert.equal(whole.hall.paintings.length, BRAND_PAINTINGS.length);
+  ok("tableaux du hall : une image de statue par tableau, vrai format (dont le portrait), titres francais et anglais, JSON sans perte");
 }
 
 {

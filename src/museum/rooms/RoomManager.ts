@@ -5,7 +5,8 @@ import { redrawLabel } from '../artworks/label';
 import { artworkOf } from '../artworks/pickArtwork';
 import { t } from '../i18n/strings';
 import type { BarrierConfig } from '../scene/Barriers';
-import { createRoom, type Room, type RoomConfig, type WallId } from '../scene/Room';
+import gsap from 'gsap';
+import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
 import { LightPool } from './LightPool';
@@ -13,6 +14,9 @@ import { roomTitle, type RoomPlan } from './plan';
 
 export interface RoomInfo extends Pick<RoomPlan, 'section' | 'part'>, PlacedRoom {
   index: number;
+  hall: boolean;
+  openings: Opening[];
+  labels: Record<string, string>;
 }
 
 export interface RoomManagerOptions {
@@ -37,9 +41,13 @@ interface Slot {
   artworks: THREE.Group | null;
   images: 'none' | 'loading' | 'loaded';
   generation: number;
+  opened: Set<string>;
 }
 
 const START_DISTANCE = 1.5;
+const LEAF_OPEN_ANGLE = 1.75;
+const LEAF_OPEN_DURATION = 0.9;
+export const BACK_DOOR = 'retour';
 
 export class RoomManager {
   readonly artworksRoot = new THREE.Group();
@@ -79,19 +87,53 @@ export class RoomManager {
     return this.slots[index]?.room ?? null;
   }
 
+  get currentRoom(): Room | null {
+    return this.slots[this.currentIndex]?.room ?? null;
+  }
+
+  isLeafOpen(id: string): boolean {
+    return this.slots[this.currentIndex]?.opened.has(id) ?? false;
+  }
+
+  openLeaf(id: string, animate = true): boolean {
+    const slot = this.slots[this.currentIndex];
+    const leaf = slot?.room?.leaves[id];
+    if (!slot || !leaf || slot.opened.has(id)) return false;
+    slot.opened.add(id);
+    const box = slot.room!.leafColliders[id];
+    const position = box ? this.colliders.indexOf(box) : -1;
+    if (position >= 0) this.colliders.splice(position, 1);
+    if (animate) gsap.to(leaf.rotation, { y: LEAF_OPEN_ANGLE, duration: LEAF_OPEN_DURATION, ease: 'power2.inOut' });
+    else leaf.rotation.y = LEAF_OPEN_ANGLE;
+    return true;
+  }
+
   plan(plans: readonly RoomPlan[]): void {
     for (const slot of this.slots) this.teardown(slot);
     this.lights.assign([]);
     this.currentIndex = -1;
 
-    const floor = planFloor(plans, { ...this.options.layout, wallThickness: this.options.room.wallThickness });
-    this.slots = plans.map((plan, index) => ({
-      info: { index, section: plan.section, part: plan.part, ...floor[index] },
-      room: null,
-      artworks: null,
-      images: 'none',
-      generation: 0,
-    }));
+    const hall = plans.length === 1 ? plans[0].hall : undefined;
+    const floor: PlacedRoom[] = hall
+      ? [{ bounds: hall.bounds, doors: {}, layout: hall.layout }]
+      : planFloor(plans, { ...this.options.layout, wallThickness: this.options.room.wallThickness });
+    this.slots = plans.map((plan, index) => {
+      const placed = floor[index];
+      const openings: Opening[] = hall
+        ? hall.openings
+        : [placed.doors.previous, placed.doors.next]
+            .filter((wall) => wall !== undefined)
+            .map((wall) => ({ id: wall, wall, offset: 0 }));
+      if (!hall && index === 0 && plan.returnDoor) openings.push({ id: BACK_DOOR, wall: 'sud', offset: 0, leaf: true });
+      return {
+        info: { index, section: plan.section, part: plan.part, hall: Boolean(hall), openings, labels: hall?.labels ?? {}, ...placed },
+        room: null,
+        artworks: null,
+        images: 'none',
+        generation: 0,
+        opened: new Set<string>(),
+      };
+    });
   }
 
   async enter(onProgress: (done: number, total: number) => void): Promise<void> {
@@ -197,10 +239,12 @@ export class RoomManager {
     }
   }
 
-  private signsOf(info: RoomInfo): Partial<Record<WallId, string>> {
+  private signsOf(info: RoomInfo): Partial<Record<string, string>> {
+    if (info.hall) return { ...info.labels };
     const previous = this.slots[info.index - 1]?.info;
     const next = this.slots[info.index + 1]?.info;
-    const signs: Partial<Record<WallId, string>> = {};
+    const signs: Partial<Record<string, string>> = {};
+    if (info.openings.some((opening) => opening.id === BACK_DOOR)) signs[BACK_DOOR] = t().door.back;
     if (previous && info.doors.previous) signs[info.doors.previous] = t().room.previousSign(previous.index + 1, roomTitle(previous));
     if (next && info.doors.next) signs[info.doors.next] = t().room.nextSign(next.index + 1, roomTitle(next));
     return signs;
@@ -212,7 +256,7 @@ export class RoomManager {
     const room = createRoom({
       config: this.options.room,
       bounds: info.bounds,
-      doors: [info.doors.previous, info.doors.next].filter((wall) => wall !== undefined),
+      openings: info.openings,
       artWalls: info.layout.artWalls,
       signs: this.signsOf(info),
       wallColor: info.section.wall,
@@ -254,6 +298,7 @@ export class RoomManager {
     if (!room) return;
     this.unfurnish(slot);
     slot.room = null;
+    slot.opened.clear();
     this.roomsGroup.remove(room.group);
     room.dispose();
   }

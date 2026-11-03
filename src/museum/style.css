@@ -867,3 +867,12 @@ body {
   opacity: 0.55;
   cursor: default;
 }
+
+#app .fade {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: #f6f1ea;
+  opacity: 0;
+  pointer-events: none;
+}

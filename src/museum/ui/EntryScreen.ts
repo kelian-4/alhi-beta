@@ -8,10 +8,9 @@ const LANGUAGE_NAMES: Record<Language, { short: string; name: string }> = {
   en: { short: 'EN', name: 'English' },
 };
 
-type Status = 'loading' | 'ready' | 'empty';
+type Status = 'loading' | 'ready';
 
 export interface EntryOptions {
-  label: string;
   loadingBar: ProgressBarOptions;
   onEnter(): void;
 }
@@ -103,11 +102,6 @@ export class EntryScreen {
     });
   }
 
-  setEmpty(): void {
-    this.status = 'empty';
-    this.render();
-  }
-
   private showHelp(): void {
     this.open = true;
     this.controls.unlock();
@@ -133,14 +127,12 @@ export class EntryScreen {
     this.helpButton.title = text.help;
     if (!this.open) return;
 
-    this.title.textContent = text.title(this.options.label);
-    this.lead.textContent = this.status === 'empty' ? text.empty : text.lead;
+    this.title.textContent = text.title;
+    this.lead.textContent = text.lead;
     const steps = this.controls.isTouchMode ? text.stepsTouch : text.stepsDesktop;
     this.steps.innerHTML = steps.map((step) => `<li>${step}</li>`).join('');
-    this.steps.hidden = this.status === 'empty';
     this.progress.hidden = this.status !== 'loading';
     this.progress.setAttribute('aria-label', text.loading);
-    this.enterButton.hidden = this.status === 'empty';
     this.enterButton.disabled = this.status !== 'ready';
     this.enterButton.textContent = this.status === 'ready' ? text.enter : text.loadingButton;
     this.languages.setAttribute('aria-label', t().language.group);

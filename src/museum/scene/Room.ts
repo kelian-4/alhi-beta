@@ -21,12 +21,19 @@ export interface RoomBounds {
 export const WALL_IDS = ['nord', 'sud', 'est', 'ovest'] as const;
 export type WallId = (typeof WALL_IDS)[number];
 
+export interface Opening {
+  id: string;
+  wall: WallId;
+  offset: number;
+  leaf?: boolean;
+}
+
 export interface RoomOptions {
   config: RoomConfig;
   bounds: RoomBounds;
-  doors: readonly WallId[];
+  openings: readonly Opening[];
   artWalls: readonly WallId[];
-  signs: Partial<Record<WallId, string>>;
+  signs: Partial<Record<string, string>>;
   wallColor: string;
   barriers: BarrierConfig;
   maxAnisotropy: number;
@@ -53,7 +60,10 @@ export interface Room {
   readonly walls: Record<WallId, Wall>;
   readonly height: number;
   readonly bounds: RoomBounds;
-  setDoorClosed(wall: WallId, closed: boolean): void;
+  readonly openings: readonly Opening[];
+  readonly leaves: Record<string, THREE.Object3D>;
+  readonly leafColliders: Record<string, THREE.Box3>;
+  setDoorClosed(id: string, closed: boolean): void;
   setBarriers(present: boolean): void;
   setSigns(signs: RoomOptions['signs']): void;
   dispose(): void;
@@ -81,6 +91,12 @@ const LAYLIGHT_MARGIN = 2.8;
 const LAYLIGHT_WELL = 0.3;
 const LAYLIGHT_PANE = { width: 0.73, depth: 1.1 };
 const TRACK_SIZE = { width: 0.05, height: 0.045 };
+const LEAF_COLOR = 0x5a3b24;
+const LEAF_PANEL_COLOR = 0x6b4630;
+const LEAF_THICKNESS = 0.05;
+const TUNNEL_DEPTH = 1.9;
+const TUNNEL_FAR_COLOR = 0xfff1cf;
+const TUNNEL_SIDE_COLOR = 0xe6d3a8;
 
 const CORNICE: ProfilePoint[] = [
   { offset: -0.25, height: 0, shade: 0.8 },
@@ -129,6 +145,13 @@ function createMaterials(maxAnisotropy: number) {
     fixture: new THREE.MeshStandardMaterial({ color: FIXTURE_COLOR, roughness: 0.5, metalness: 0.3 }),
     floor: new THREE.MeshStandardMaterial({ map: createParquetTexture(maxAnisotropy), roughness: 0.5 }),
     glass: new THREE.MeshBasicMaterial({ map: createLaylightTexture(maxAnisotropy) }),
+    leaf: {
+      slab: new THREE.MeshStandardMaterial({ color: LEAF_COLOR, roughness: 0.55 }),
+      panel: new THREE.MeshStandardMaterial({ color: LEAF_PANEL_COLOR, roughness: 0.5 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xc29a4c, roughness: 0.3, metalness: 0.9 }),
+      far: new THREE.MeshBasicMaterial({ color: TUNNEL_FAR_COLOR }),
+      near: new THREE.MeshBasicMaterial({ color: TUNNEL_SIDE_COLOR }),
+    },
   };
   for (const material of [created.trim, created.baseboard, created.fixture]) IN_FRONT.add(material);
   return created;
@@ -215,38 +238,71 @@ export function createRoom(options: RoomOptions): Room {
   const halfThickness = thickness / 2;
   const wallZ = -halfThickness / 2;
   const baseboardZ = BASEBOARD_DEPTH / 2;
-  const closures: Partial<Record<WallId, THREE.Mesh>> = {};
+  const closures: Record<string, THREE.Mesh> = {};
+  const leaves: Record<string, THREE.Object3D> = {};
+  const leafColliders: Record<string, THREE.Box3> = {};
   for (const id of WALL_IDS) {
     const { length } = walls[id];
     const frame = frames[id];
     const end = length / 2 + (runsAlongX(id) ? 0 : halfThickness);
-    if (!options.doors.includes(id)) {
+    const here = options.openings.filter((opening) => opening.wall === id).sort((a, b) => a.offset - b.offset);
+    if (here.length === 0) {
       addBox(wall, frame, 0, height / 2, wallZ, [2 * end, height, halfThickness], true);
       addBox(shared.baseboard, frame, 0, BASEBOARD_HEIGHT / 2, baseboardZ, [length, BASEBOARD_HEIGHT, BASEBOARD_DEPTH]);
       continue;
     }
-    const sideWidth = end - door.width / 2;
-    const baseboardWidth = (length - door.width) / 2 - ARCHITRAVE_WIDTH;
-    for (const side of [-1, 1]) {
-      addBox(wall, frame, side * (door.width / 2 + sideWidth / 2), height / 2, wallZ, [sideWidth, height, halfThickness], true);
-      const baseboardX = side * (length / 2 - baseboardWidth / 2);
-      addBox(shared.baseboard, frame, baseboardX, BASEBOARD_HEIGHT / 2, baseboardZ, [baseboardWidth, BASEBOARD_HEIGHT, BASEBOARD_DEPTH]);
-      addBox(shared.trim, frame, side * (door.width / 2 - LINING / 2), door.height / 2, wallZ, [LINING, door.height, halfThickness]);
+
+    const edges = [-end];
+    const baseEdges = [-length / 2];
+    for (const { offset } of here) {
+      edges.push(offset - door.width / 2, offset + door.width / 2);
+      baseEdges.push(offset - door.width / 2 - ARCHITRAVE_WIDTH, offset + door.width / 2 + ARCHITRAVE_WIDTH);
     }
-    addBox(wall, frame, 0, (door.height + height) / 2, wallZ, [door.width, height - door.height, halfThickness]);
-    addBox(shared.trim, frame, 0, door.height - LINING / 2, wallZ, [door.width, LINING, halfThickness]);
-    addBox(shared.threshold, frame, 0, 0.004, wallZ, [door.width, 0.008, halfThickness]);
+    edges.push(end);
+    baseEdges.push(length / 2);
+    for (let index = 0; index < edges.length; index += 2) {
+      const [from, to] = [edges[index], edges[index + 1]];
+      addBox(wall, frame, (from + to) / 2, height / 2, wallZ, [to - from, height, halfThickness], true);
+      const [baseFrom, baseTo] = [baseEdges[index], baseEdges[index + 1]];
+      if (baseTo - baseFrom > 0.01) {
+        addBox(shared.baseboard, frame, (baseFrom + baseTo) / 2, BASEBOARD_HEIGHT / 2, baseboardZ, [baseTo - baseFrom, BASEBOARD_HEIGHT, BASEBOARD_DEPTH]);
+      }
+    }
 
-    const opening = { halfWidth: door.width / 2 - LINING, halfHeight: (door.height - LINING) / 2 };
-    const architrave = createMoldingGeometry(opening.halfWidth, opening.halfHeight, ARCHITRAVE, ['right', 'top', 'left']);
-    parts.add(shared.trim, architrave.translate(0, opening.halfHeight, 0).applyMatrix4(frame));
+    for (const opening of here) {
+      const { offset } = opening;
+      for (const side of [-1, 1]) {
+        addBox(shared.trim, frame, offset + side * (door.width / 2 - LINING / 2), door.height / 2, wallZ, [LINING, door.height, halfThickness]);
+      }
+      addBox(wall, frame, offset, (door.height + height) / 2, wallZ, [door.width, height - door.height, halfThickness]);
+      addBox(shared.trim, frame, offset, door.height - LINING / 2, wallZ, [door.width, LINING, halfThickness]);
+      addBox(shared.threshold, frame, offset, 0.004, wallZ, [door.width, 0.008, halfThickness]);
 
-    const closure = new THREE.Mesh(unitPlane, wall);
-    placeOnWall(closure, frame, 0, door.height / 2, -halfThickness);
-    closure.scale.set(door.width, door.height, 1);
-    closure.visible = false;
-    group.add(closure);
-    closures[id] = closure;
+      const inner = { halfWidth: door.width / 2 - LINING, halfHeight: (door.height - LINING) / 2 };
+      const architrave = createMoldingGeometry(inner.halfWidth, inner.halfHeight, ARCHITRAVE, ['right', 'top', 'left']);
+      parts.add(shared.trim, architrave.translate(offset, inner.halfHeight, 0).applyMatrix4(frame));
+
+      const closure = new THREE.Mesh(unitPlane, wall);
+      placeOnWall(closure, frame, offset, door.height / 2, -halfThickness);
+      closure.scale.set(door.width, door.height, 1);
+      closure.visible = false;
+      group.add(closure);
+      closures[opening.id] = closure;
+
+      if (opening.leaf) {
+        const built = createLeaf(opening, frame, door, halfThickness, shared.leaf);
+        group.add(built.anchor, built.tunnel);
+        leaves[opening.id] = built.hinge;
+        disposables.push(...built.geometries);
+        const plug = new THREE.BoxGeometry(door.width, door.height, halfThickness + 0.12)
+          .translate(offset, door.height / 2, -halfThickness / 2 - 0.06)
+          .applyMatrix4(frame);
+        plug.computeBoundingBox();
+        leafColliders[opening.id] = plug.boundingBox!.clone();
+        colliders.push(leafColliders[opening.id]);
+        plug.dispose();
+      }
+    }
   }
 
   for (const mesh of parts.build()) {
@@ -267,12 +323,12 @@ export function createRoom(options: RoomOptions): Room {
       material.dispose();
     }
     signs = [];
-    for (const id of options.doors) {
-      const text = texts[id];
+    for (const opening of options.openings) {
+      const text = texts[opening.id];
       if (!text) continue;
       const sign = createSign(text, maxAnisotropy);
       sign.renderOrder = DRAW_ORDER.inFront;
-      placeOnWall(sign, frames[id], 0, signY, 0.01);
+      placeOnWall(sign, frames[opening.wall], opening.offset, signY, 0.01);
       group.add(sign);
       signs.push(sign);
     }
@@ -301,6 +357,9 @@ export function createRoom(options: RoomOptions): Room {
     walls,
     height,
     bounds,
+    openings: options.openings,
+    leaves,
+    leafColliders,
     setDoorClosed: (id, closed) => {
       const closure = closures[id];
       if (closure) closure.visible = closed;
@@ -473,4 +532,79 @@ function createSign(text: string, maxAnisotropy: number): THREE.Mesh {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_WIDTH, SIGN_HEIGHT), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.8 }));
   sign.name = 'sign';
   return sign;
+}
+
+interface LeafMaterials {
+  slab: THREE.Material;
+  panel: THREE.Material;
+  brass: THREE.Material;
+  far: THREE.Material;
+  near: THREE.Material;
+}
+
+function createLeaf(
+  opening: Opening,
+  frame: THREE.Matrix4,
+  door: { width: number; height: number },
+  halfThickness: number,
+  materials: LeafMaterials,
+): { anchor: THREE.Group; hinge: THREE.Group; tunnel: THREE.Group; geometries: THREE.BufferGeometry[] } {
+  const geometries: THREE.BufferGeometry[] = [];
+  const box = (w: number, h: number, d: number) => {
+    const geometry = new THREE.BoxGeometry(w, h, d);
+    geometries.push(geometry);
+    return geometry;
+  };
+
+  const anchor = new THREE.Group();
+  anchor.position.set(opening.offset - door.width / 2, 0, -halfThickness / 2).applyMatrix4(frame);
+  anchor.quaternion.setFromRotationMatrix(frame);
+  const hinge = new THREE.Group();
+  hinge.name = 'hinge';
+  anchor.add(hinge);
+
+  const slabWidth = door.width - 0.02;
+  const slabHeight = door.height - 0.015;
+  const slab = new THREE.Mesh(box(slabWidth, slabHeight, LEAF_THICKNESS), materials.slab);
+  slab.position.set(door.width / 2, slabHeight / 2 + 0.005, 0);
+  slab.name = 'door';
+  hinge.add(slab);
+
+  const panelWidth = slabWidth * 0.68;
+  for (const [centerY, panelHeight] of [
+    [slabHeight * 0.74, slabHeight * 0.3],
+    [slabHeight * 0.3, slabHeight * 0.44],
+  ]) {
+    const panel = new THREE.Mesh(box(panelWidth, panelHeight, 0.012), materials.panel);
+    panel.position.set(door.width / 2, centerY, LEAF_THICKNESS / 2 + 0.004);
+    panel.name = 'door';
+    hinge.add(panel);
+  }
+
+  const handle = new THREE.Mesh(box(0.03, 0.14, 0.03), materials.brass);
+  handle.position.set(door.width - 0.13, 1.02, LEAF_THICKNESS / 2 + 0.03);
+  handle.name = 'door';
+  hinge.add(handle);
+
+  for (const mesh of hinge.children) mesh.userData.openingId = opening.id;
+
+  const tunnel = new THREE.Group();
+  tunnel.position.setFromMatrixPosition(frame);
+  tunnel.quaternion.setFromRotationMatrix(frame);
+  const far = -(halfThickness + TUNNEL_DEPTH);
+  const middle = -(halfThickness + TUNNEL_DEPTH / 2);
+  const wall = (material: THREE.Material, scale: [number, number], position: [number, number, number], rotation: [number, number]) => {
+    const mesh = new THREE.Mesh(unitPlane, material);
+    mesh.scale.set(scale[0], scale[1], 1);
+    mesh.position.set(...position);
+    mesh.rotation.set(rotation[0], rotation[1], 0);
+    tunnel.add(mesh);
+  };
+  wall(materials.far, [door.width, door.height], [opening.offset, door.height / 2, far], [0, 0]);
+  wall(materials.near, [TUNNEL_DEPTH, door.height], [opening.offset - door.width / 2, door.height / 2, middle], [0, Math.PI / 2]);
+  wall(materials.near, [TUNNEL_DEPTH, door.height], [opening.offset + door.width / 2, door.height / 2, middle], [0, -Math.PI / 2]);
+  wall(materials.near, [door.width, TUNNEL_DEPTH], [opening.offset, door.height, middle], [Math.PI / 2, 0]);
+  wall(materials.near, [door.width, TUNNEL_DEPTH], [opening.offset, 0, middle], [-Math.PI / 2, 0]);
+
+  return { anchor, hinge, tunnel, geometries };
 }

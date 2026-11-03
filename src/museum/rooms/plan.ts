@@ -2,11 +2,14 @@ import { textsOf, type Artwork } from '../artworks/artworksData';
 import { sectionName, type Section } from '../data/sections';
 import { t } from '../i18n/strings';
 import { chunkEvenly } from './chunk';
+import type { HallDef } from './hallPlan';
 
 export interface RoomPlan {
   section: Section;
   part?: number;
   artworks: Artwork[];
+  hall?: HallDef;
+  returnDoor?: boolean;
 }
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
