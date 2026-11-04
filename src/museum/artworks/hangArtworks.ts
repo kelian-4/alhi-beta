@@ -15,10 +15,15 @@ export interface HangOptions {
 const FRAME_COLOR = 0xc29a4c;
 let frameMaterial: THREE.Material | null = null;
 
-export function hangArtworks(placed: readonly PlacedArtwork[], room: Room, options: HangOptions): THREE.Group {
+export function sharedFrameMaterial(options: HangOptions): THREE.Material {
   frameMaterial ??= markShared(
     new THREE.MeshStandardMaterial({ color: FRAME_COLOR, metalness: 1, roughness: 0.32, envMap: options.reflections, vertexColors: true }),
   );
+  return frameMaterial;
+}
+
+export function hangArtworks(placed: readonly PlacedArtwork[], room: Room, options: HangOptions): THREE.Group {
+  const frameMaterial = sharedFrameMaterial(options);
   const context = { frameMaterial, maxAnisotropy: options.maxAnisotropy, ceilingHeight: room.height, spotStrength: options.spotStrength };
   const group = new THREE.Group();
   group.name = 'artworks';

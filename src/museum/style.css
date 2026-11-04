@@ -876,3 +876,7 @@ body {
   opacity: 0;
   pointer-events: none;
 }
+
+#app .card__description {
+  white-space: pre-line;
+}

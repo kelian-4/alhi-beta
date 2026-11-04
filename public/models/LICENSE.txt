@@ -1,0 +1,12 @@
+Modeles 3D du hall
+
+statue-grecque-1, statue-grecque-2 : projet MomusPark, Polygonal Mind
+buste-anubis, buste-bastet : projet Tomb Chaser, Polygonal Mind
+amphore, plante : projet Crystal Crossroads, Polygonal Mind
+
+Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind
+Origine : https://github.com/PolygonalMind/initiative-opensource-release
+Licence : CC0 1.0 Universel (domaine public)
+          https://creativecommons.org/publicdomain/zero/1.0/
+
+Modifications : retrait des maillages de collision, textures recompressees en WebP (384 px).

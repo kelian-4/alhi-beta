@@ -39,6 +39,7 @@ const layoutOptions: LayoutOptions = { ...settings.rooms, ...settings.artworks }
 const hall = planHall({
   doors: catalog.periods.map((period) => ({ id: PROMO_PREFIX + period.id, label: period.label })),
   paintings: catalog.hall.paintings,
+  lecterns: catalog.hall.lecterns,
   footprint: (artwork) => {
     const extent = horizontalExtent(artwork);
     return extent.left + extent.right;
@@ -46,6 +47,7 @@ const hall = planHall({
   extent: horizontalExtent,
   centerHeight: (artwork) => centerHeightFor(artwork, layoutOptions),
   minGap: layoutOptions.minGap,
+  barrierDistance: settings.barriers.distance,
 });
 const hallRoom: RoomPlan = { section: HALL_SECTION, artworks: hall.layout.placed.map((placed) => placed.artwork), hall };
 
@@ -83,6 +85,7 @@ const rooms = new RoomManager({
   barriers: settings.barriers,
   hang: { maxAnisotropy, reflections, spotStrength: settings.artworks.spotStrength },
   lights: { count: Math.max(settings.visit.perRoom, catalog.hall.paintings.length), fadeDuration: settings.lights.fadeDuration },
+  modelsBase: catalog.hall.modelsBase,
   onRoomChange: (room, total) => {
     minimap.setRoom(minimapRoom(room, total));
     if (!entry.isOpen && !busy) announceRoom(room, total);

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { clearArtworkTexture, disposeArtwork, setArtworkTexture } from '../artworks/createArtwork';
-import { hangArtworks, loadArtworkTexture, type HangOptions } from '../artworks/hangArtworks';
+import { hangArtworks, sharedFrameMaterial, loadArtworkTexture, type HangOptions } from '../artworks/hangArtworks';
 import { redrawLabel } from '../artworks/label';
 import { artworkOf } from '../artworks/pickArtwork';
 import { t } from '../i18n/strings';
 import type { BarrierConfig } from '../scene/Barriers';
 import gsap from 'gsap';
+import { createLectern } from '../artworks/createLectern';
+import { buildDecor } from '../scene/decor';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
+import type { DecorItem } from './decorPlan';
+import type { PlacedLectern } from './hallPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
 import { LightPool } from './LightPool';
@@ -15,6 +19,8 @@ import { roomTitle, type RoomPlan } from './plan';
 export interface RoomInfo extends Pick<RoomPlan, 'section' | 'part'>, PlacedRoom {
   index: number;
   hall: boolean;
+  decor: DecorItem[];
+  lecterns: PlacedLectern[];
   openings: Opening[];
   labels: Record<string, string>;
 }
@@ -32,6 +38,7 @@ export interface RoomManagerOptions {
   barriers: BarrierConfig;
   hang: HangOptions;
   lights: { count: number; fadeDuration: number };
+  modelsBase: string;
   onRoomChange: (room: RoomInfo, total: number) => void;
 }
 
@@ -42,6 +49,10 @@ interface Slot {
   images: 'none' | 'loading' | 'loaded';
   generation: number;
   opened: Set<string>;
+  decor: THREE.Object3D | null;
+  decorColliders: THREE.Box3[];
+  lecterns: THREE.Group | null;
+  lecternColliders: THREE.Box3[];
 }
 
 const START_DISTANCE = 1.5;
@@ -126,12 +137,16 @@ export class RoomManager {
             .map((wall) => ({ id: wall, wall, offset: 0 }));
       if (!hall && index === 0 && plan.returnDoor) openings.push({ id: BACK_DOOR, wall: 'sud', offset: 0, leaf: true });
       return {
-        info: { index, section: plan.section, part: plan.part, hall: Boolean(hall), openings, labels: hall?.labels ?? {}, ...placed },
+        info: { index, section: plan.section, part: plan.part, hall: Boolean(hall), decor: hall?.decor ?? [], lecterns: hall?.lecterns ?? [], openings, labels: hall?.labels ?? {}, ...placed },
         room: null,
         artworks: null,
         images: 'none',
         generation: 0,
         opened: new Set<string>(),
+        decor: null,
+        decorColliders: [],
+        lecterns: null,
+        lecternColliders: [],
       };
     });
   }
@@ -276,6 +291,34 @@ export class RoomManager {
     this.colliders.push(...room.colliders);
     slot.artworks = hangArtworks(slot.info.layout.placed, room, this.options.hang);
     this.artworksRoot.add(slot.artworks);
+    this.addLecterns(slot);
+    void this.addDecor(slot);
+  }
+
+  private addLecterns(slot: Slot): void {
+    if (slot.info.lecterns.length === 0) return;
+    const context = { frameMaterial: sharedFrameMaterial(this.options.hang), maxAnisotropy: this.options.hang.maxAnisotropy };
+    const group = new THREE.Group();
+    group.name = 'lecterns';
+    for (const placed of slot.info.lecterns) {
+      const { root, collider } = createLectern(placed, context);
+      group.add(root);
+      slot.lecternColliders.push(collider);
+    }
+    slot.lecterns = group;
+    this.artworksRoot.add(group);
+    this.colliders.push(...slot.lecternColliders);
+  }
+
+  private async addDecor(slot: Slot): Promise<void> {
+    if (slot.info.decor.length === 0) return;
+    const generation = slot.generation;
+    const built = await buildDecor(slot.info.decor, this.options.modelsBase);
+    if (slot.generation !== generation || !slot.room || !slot.artworks) return;
+    slot.room.group.add(built.group);
+    slot.decor = built.group;
+    slot.decorColliders = built.colliders;
+    this.colliders.push(...built.colliders);
   }
 
   private unfurnish(slot: Slot): void {
@@ -285,7 +328,16 @@ export class RoomManager {
     slot.images = 'none';
     slot.artworks = null;
 
-    const removed = new Set(room.colliders);
+    slot.decor?.removeFromParent();
+    slot.decor = null;
+    if (slot.lecterns) {
+      this.artworksRoot.remove(slot.lecterns);
+      for (const root of slot.lecterns.children) disposeArtwork(root.userData.board);
+      slot.lecterns = null;
+    }
+    const removed = new Set([...room.colliders, ...slot.decorColliders, ...slot.lecternColliders]);
+    slot.decorColliders = [];
+    slot.lecternColliders = [];
     const kept = this.colliders.filter((collider) => !removed.has(collider));
     this.colliders.splice(0, this.colliders.length, ...kept);
     room.setBarriers(false);

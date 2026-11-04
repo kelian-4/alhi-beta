@@ -10,6 +10,8 @@ export interface MuseumPeriod {
 
 export interface MuseumHall {
   paintings: Artwork[];
+  lecterns: Artwork[];
+  modelsBase: string;
 }
 
 export interface MuseumCatalog {
@@ -22,6 +24,10 @@ export function readCatalog(): MuseumCatalog {
   const data = element ? (JSON.parse(element.textContent ?? '{}') as Partial<MuseumCatalog>) : {};
   return {
     periods: Array.isArray(data.periods) ? data.periods : [],
-    hall: { paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [] },
+    hall: {
+      paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [],
+      lecterns: Array.isArray(data.hall?.lecterns) ? data.hall.lecterns : [],
+      modelsBase: data.hall?.modelsBase ?? '',
+    },
   };
 }

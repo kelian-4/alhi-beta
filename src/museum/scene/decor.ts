@@ -1,0 +1,78 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DECOR } from '../data/decor';
+import type { DecorItem } from '../rooms/decorPlan';
+
+const PLINTH_COLOR = 0xe9e4d8;
+const loader = new GLTFLoader();
+const templates = new Map<string, Promise<THREE.Object3D>>();
+const plinthGeometries = new Map<string, THREE.BoxGeometry>();
+const plinthMaterial = new THREE.MeshStandardMaterial({ color: PLINTH_COLOR, roughness: 0.6 });
+
+function template(url: string): Promise<THREE.Object3D> {
+  let pending = templates.get(url);
+  if (!pending) {
+    pending = loader.loadAsync(url).then((gltf) => gltf.scene);
+    templates.set(url, pending);
+  }
+  return pending;
+}
+
+function plinthGeometry(width: number, height: number): THREE.BoxGeometry {
+  const key = `${width}x${height}`;
+  let geometry = plinthGeometries.get(key);
+  if (!geometry) {
+    geometry = new THREE.BoxGeometry(width, height, width);
+    geometry.translate(0, height / 2, 0);
+    plinthGeometries.set(key, geometry);
+  }
+  return geometry;
+}
+
+function standOnGround(object: THREE.Object3D, height: number): void {
+  const before = new THREE.Box3().setFromObject(object);
+  const size = before.max.y - before.min.y;
+  if (size > 0) object.scale.multiplyScalar(height / size);
+  object.updateMatrixWorld(true);
+  const after = new THREE.Box3().setFromObject(object);
+  const center = after.getCenter(new THREE.Vector3());
+  object.position.set(-center.x, -after.min.y, -center.z);
+}
+
+export async function buildDecor(
+  items: readonly DecorItem[],
+  modelsBase: string,
+): Promise<{ group: THREE.Group; colliders: THREE.Box3[] }> {
+  const group = new THREE.Group();
+  const colliders: THREE.Box3[] = [];
+  const urls = [...new Set(items.map((item) => `${modelsBase}/${DECOR[item.model].file}`))];
+  await Promise.all(urls.map(template));
+
+  for (const item of items) {
+    const source = await template(`${modelsBase}/${DECOR[item.model].file}`);
+    const pivot = new THREE.Group();
+    pivot.position.set(item.x, 0, item.z);
+    pivot.rotation.y = item.rotY;
+
+    if (item.plinth > 0) {
+      const plinth = new THREE.Mesh(plinthGeometry(item.plinthWidth, item.plinth), plinthMaterial);
+      pivot.add(plinth);
+    }
+
+    const model = source.clone(true);
+    standOnGround(model, item.height);
+    const holder = new THREE.Group();
+    holder.position.y = item.plinth;
+    holder.add(model);
+    pivot.add(holder);
+    group.add(pivot);
+
+    colliders.push(
+      new THREE.Box3(
+        new THREE.Vector3(item.x - item.radius, 0, item.z - item.radius),
+        new THREE.Vector3(item.x + item.radius, item.height + item.plinth, item.z + item.radius),
+      ),
+    );
+  }
+  return { group, colliders };
+}

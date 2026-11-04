@@ -14,6 +14,71 @@ export const FRAME_BOX = {
 };
 const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2 };
 
+export const LECTERN_PAGE = { width: 0.64, height: 0.45 };
+
+export const LECTERNS = [
+  {
+    id: "bienvenue",
+    title: { fr: "Archive de l'African Leadership Institute", en: "Archive of the African Leadership Institute" },
+    author: { fr: "Mémorial académique", en: "Academic memorial" },
+    paragraphs: {
+      fr: [
+        "La mémoire académique et humaine de nos promotions.",
+        "Bienvenue sur l'espace d'archivage officiel de l'ALI. Cet outil préserve le parcours de nos cohortes, la composition de nos équipes d'encadrement et l'ensemble des enseignements dispensés au sein de l'institut depuis sa création en 2024.",
+      ],
+      en: [
+        "The academic and human memory of our classes.",
+        "Welcome to the official archive of ALI. This tool preserves the journey of our cohorts, the make-up of our supervisory teams and all the teaching delivered within the institute since its founding in 2024.",
+      ],
+    },
+  },
+  {
+    id: "institution",
+    title: { fr: "Bâtir l'excellence et le leadership en Afrique", en: "Building excellence and leadership in Africa" },
+    author: { fr: "L'Institution & sa vocation", en: "The Institution & its mission" },
+    paragraphs: {
+      fr: [
+        "Fondé en 2024, l'African Leadership Institute (ALI) est né d'une ambition claire : doter le continent de leaders intègres, visionnaires et outillés pour relever les défis complexes du XXIe siècle. À travers un modèle pédagogique exigeant qui allie rigueur scientifique, esprit critique et ancrage pratique, l'institut façonne une communauté d'apprenants hautement engagés. Chaque promotion qui franchit nos portes contribue à écrire un chapitre inédit de notre histoire collective, portée par des valeurs d'excellence, d'audace et de responsabilité sociétale.",
+      ],
+      en: [
+        "Founded in 2024, the African Leadership Institute (ALI) was born of a clear ambition: to equip the continent with upright, visionary leaders ready to meet the complex challenges of the 21st century. Through a demanding teaching model that combines scientific rigour, critical thinking and practical grounding, the institute shapes a community of deeply committed learners. Each class that passes through our doors helps write a new chapter of our collective history, driven by values of excellence, boldness and social responsibility.",
+      ],
+    },
+  },
+  {
+    id: "archives",
+    title: { fr: "Un registre pérenne de notre trajectoire", en: "A lasting record of our journey" },
+    author: { fr: "Patrimoine & transmission", en: "Heritage & transmission" },
+    paragraphs: {
+      fr: [
+        "Conçu pour soustraire l'histoire de l'école à l'effervescence du quotidien, cet espace d'archivage constitue la mémoire vivante et sécurisée de l'ALI. Clôturé et mis à jour à la fin de chaque année universitaire, il rassemble et protège les éléments fondateurs de notre identité institutionnelle :",
+        "01 · Les cohortes d'étudiants. Le trombinoscope exhaustif de chaque promotion, immortalisant les visages, les parcours individuels par filière et les photographies de groupe historiques.",
+        "02 · L'administration et la direction. La traçabilité des équipes d'encadrement et de gouvernance qui portent la vision de l'institut au fil des ans.",
+        "03 · Le répertoire pédagogique. L'intégralité des supports de cours officiels, documentant précisément l'évolution des programmes, des syllabus et des savoirs dispensés au sein de nos différentes filières.",
+      ],
+      en: [
+        "Designed to shield the school's history from the rush of daily life, this archive is the living, secure memory of ALI. Closed and updated at the end of each academic year, it gathers and protects the founding elements of our institutional identity:",
+        "01 · The student cohorts. The exhaustive class directory of each cohort, immortalising faces, individual paths by programme and historic group photographs.",
+        "02 · Administration and management. The traceability of the supervisory and governance teams who carry the institute's vision through the years.",
+        "03 · The teaching repository. All official course materials, documenting precisely how the programmes, syllabi and knowledge delivered across our various programmes have evolved.",
+      ],
+    },
+  },
+  {
+    id: "communaute",
+    title: { fr: "Gardiens et héritiers d'une vision partagée", en: "Guardians and heirs of a shared vision" },
+    author: { fr: "Aux membres de la communauté", en: "To the members of the community" },
+    paragraphs: {
+      fr: [
+        "Que vous soyez un étudiant actuel arpentant les espaces de l'institut, un alumni en quête des souvenirs fondateurs de votre cohorte, ou un membre de l'équipe administrative veillant sur la pérennité de notre mission, cet espace vous est dédié. Les pages que vous vous apprêtez à parcourir témoignent de la somme des efforts, des ambitions et des liens humains indéfectibles qui font battre le cœur de l'ALI. Prenez le temps de mesurer le chemin parcouru : c'est l'histoire vivante de votre propre impact que vous feuilletez ici, gravée pour les générations futures.",
+      ],
+      en: [
+        "Whether you are a current student walking the institute's halls, an alumnus looking for the founding memories of your cohort, or a member of the administrative team watching over the lasting future of our mission, this space is dedicated to you. The pages you are about to explore bear witness to the sum of efforts, ambitions and unbreakable human ties that make ALI's heart beat. Take the time to measure the road travelled: it is the living story of your own impact that you are leafing through here, engraved for future generations.",
+      ],
+    },
+  },
+];
+
 export const BRAND_PAINTINGS = [
   {
     file: "hero-statues.webp",
@@ -178,7 +243,15 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
       ...size,
     });
   }
-  return { paintings };
+  const lecterns = LECTERNS.map((lectern) => {
+    const entry = (lang) => ({
+      title: lectern.title[lang],
+      author: lectern.author[lang],
+      description: lectern.paragraphs[lang].join("\n\n"),
+    });
+    return { id: `hall/pupitre-${lectern.id}`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", ...LECTERN_PAGE };
+  });
+  return { paintings, lecterns, modelsBase: `${base}/models` };
 }
 
 export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir } = {}) {

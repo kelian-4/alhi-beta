@@ -1,6 +1,8 @@
 import type { Artwork } from '../artworks/artworksData';
 import type { Opening, RoomBounds, WallId } from '../scene/Room';
+import { planDecor, type DecorItem } from './decorPlan.ts';
 import type { PlacedArtwork, RoomLayout } from './layout';
+import { planLecterns, type LecternSpot } from './lecternPlan.ts';
 
 export const DOOR_SPACING = 3.2;
 export const HALL_MIN_WIDTH = 16;
@@ -12,10 +14,16 @@ const SPAWN_DISTANCE = 2.2;
 export interface HallInput {
   doors: readonly { id: string; label: string }[];
   paintings: readonly Artwork[];
+  lecterns: readonly Artwork[];
   footprint(artwork: Artwork): number;
   centerHeight(artwork: Artwork): number | null;
   extent(artwork: Artwork): { left: number; right: number };
   minGap: number;
+  barrierDistance: number;
+}
+
+export interface PlacedLectern extends LecternSpot {
+  artwork: Artwork;
 }
 
 export interface HallDef {
@@ -23,6 +31,8 @@ export interface HallDef {
   openings: Opening[];
   labels: Record<string, string>;
   layout: RoomLayout;
+  decor: DecorItem[];
+  lecterns: PlacedLectern[];
 }
 
 export interface HallSpawn {
@@ -75,11 +85,14 @@ export function planHall(input: HallInput): HallDef {
   const labels = Object.fromEntries(doors.map(({ id, label }) => [id, label]));
   const artWalls = HALL_WALLS.filter((wall) => lists.get(wall)!.length > 0);
 
+  const bounds = { west: -width / 2, east: width / 2, south: depth / 2, north: -depth / 2 };
   return {
-    bounds: { west: -width / 2, east: width / 2, south: depth / 2, north: -depth / 2 },
+    bounds,
     openings,
     labels,
     layout: { width, depth, artWalls: [...artWalls], placed },
+    decor: planDecor({ bounds, openings, artWalls, barrierDistance: input.barrierDistance }),
+    lecterns: planLecterns(bounds, input.lecterns.length).map((spot, index) => ({ ...spot, artwork: input.lecterns[index] })),
   };
 }
 

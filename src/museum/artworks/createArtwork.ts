@@ -138,7 +138,7 @@ export function disposeArtwork(group: THREE.Object3D): void {
   });
 }
 
-function createFrameGeometry(width: number, height: number, frameWidth: number): THREE.BufferGeometry {
+export function createFrameGeometry(width: number, height: number, frameWidth: number): THREE.BufferGeometry {
   const depth = Math.max(MIN_FRAME_DEPTH, frameWidth * FRAME_DEPTH_RATIO);
   const profile: ProfilePoint[] = [
     { offset: -REBATE, height: CANVAS_OFFSET + 0.003, shade: 0.55 },

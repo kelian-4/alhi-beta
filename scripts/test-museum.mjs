@@ -5,9 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { BRAND_PAINTINGS, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
+import { BRAND_PAINTINGS, LECTERN_PAGE, LECTERNS, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
+import { DECOR } from "../src/museum/data/decor.ts";
+import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
+import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { DOOR_SPACING, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpawn, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { initialsOf } from "../src/museum/utils/initials.ts";
 
@@ -194,10 +197,12 @@ console.log("Test du musee\n");
   const input = (doorCount, paintings) => ({
     doors: Array.from({ length: doorCount }, (_, i) => ({ id: `promo:${2025 + i}`, label: `${2025 + i}` })),
     paintings,
+    lecterns: [art("l1", 0.64), art("l2", 0.64), art("l3", 0.64), art("l4", 0.64)],
     footprint: (a) => a.width + 0.9,
     extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
     centerHeight: (a) => (a.id.startsWith("tall") ? null : 1.55),
     minGap: 0.5,
+    barrierDistance: 0.9,
   });
   const works = [art("a", 1.7), art("b", 1.7), art("c", 0.8, 1.1), art("d", 1.7), art("e", 1.2)];
 
@@ -274,6 +279,189 @@ console.log("Test du musee\n");
   const whole = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
   assert.equal(whole.hall.paintings.length, BRAND_PAINTINGS.length);
   ok("tableaux du hall : une image de statue par tableau, vrai format (dont le portrait), titres francais et anglais, JSON sans perte");
+}
+
+{
+  const art = (id, width) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height: 0.6 });
+  const works = [art("a", 1.7), art("b", 1.7), art("c", 0.8), art("d", 1.7), art("e", 1.2)];
+  const build = (n) =>
+    planHall({
+      doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${i}` })),
+      paintings: works,
+      lecterns: [art("l1", 0.64), art("l2", 0.64), art("l3", 0.64), art("l4", 0.64)],
+      footprint: (a) => a.width + 0.9,
+      extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
+      centerHeight: () => 1.55,
+      minGap: 0.5,
+      barrierDistance: 0.9,
+    });
+  const count = (items, prefix) => items.filter((i) => i.model.startsWith(prefix)).length;
+
+  for (const n of [0, 1, 2, 3, 6, 7, 12, 30]) {
+    const hall = build(n);
+    const { decor, bounds } = hall;
+    assert.equal(count(decor, "statue"), 2);
+    assert.equal(count(decor, "buste"), 2);
+    assert.equal(count(decor, "amphore"), 2);
+    assert.equal(count(decor, "plante"), Math.max(0, n - 1));
+    assert.ok(decor.every((i) => DECOR[i.model]));
+    for (const item of decor) {
+      assert.ok(item.x - item.radius >= bounds.west && item.x + item.radius <= bounds.east, `${item.model}: hors du hall (x)`);
+      assert.ok(item.z - item.radius >= bounds.north && item.z + item.radius <= bounds.south, `${item.model}: hors du hall (z)`);
+      assert.ok(item.height > 0 && item.radius > 0 && item.plinth >= 0);
+    }
+    for (const [i, a] of decor.entries()) {
+      for (const b of decor.slice(i + 1)) {
+        assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9, `${a.model} chevauche ${b.model} (n=${n})`);
+      }
+    }
+    for (const item of decor) {
+      for (const door of hall.openings) {
+        if (item.z - item.radius < bounds.north + 1.8) {
+          assert.ok(Math.abs(item.x - door.offset) >= item.radius + 0.6 + 0.15, `${item.model} gene la porte ${door.id} (n=${n})`);
+        }
+      }
+    }
+    for (const item of decor) {
+      const gap = 0.9 + 0.4;
+      if (hall.layout.artWalls.includes("sud")) assert.ok(item.z + item.radius <= bounds.south - gap, `${item.model}: dans le cordon sud`);
+      if (hall.layout.artWalls.includes("ovest")) assert.ok(item.x - item.radius >= bounds.west + gap, `${item.model}: dans le cordon ouest`);
+      if (hall.layout.artWalls.includes("est")) assert.ok(item.x + item.radius <= bounds.east - gap, `${item.model}: dans le cordon est`);
+    }
+  }
+  ok("decor : 2 statues, 2 bustes, 2 amphores, une plante entre deux portes ; dans le hall, sans chevauchement, hors des portes et des cordons (0 a 30 promotions)");
+
+  const hall = build(3);
+  const front = (i) => [Math.sin(i.rotY), Math.cos(i.rotY)];
+  for (const item of hall.decor.filter((i) => /^(statue|buste|plante)/.test(i.model))) {
+    const toward = [0 - item.x, hall.bounds.south - item.z];
+    const len = Math.hypot(...toward);
+    const dot = (front(item)[0] * toward[0] + front(item)[1] * toward[1]) / len;
+    assert.ok(dot > 0.85, `${item.model} ne regarde pas vers le hall (${dot.toFixed(2)})`);
+  }
+  assert.deepEqual(build(3).decor, build(3).decor);
+  assert.deepEqual(JSON.parse(JSON.stringify(hall.decor)), hall.decor);
+  const left = hall.decor.find((i) => i.model === "statue-grecque-1");
+  const right = hall.decor.find((i) => i.model === "statue-grecque-2");
+  near(left.x, -right.x, 0.5);
+  assert.ok(left.x < 0 && right.x > 0);
+  ok("decor : statues, bustes et plantes tournes vers l'interieur du hall, deterministe, symetrique, JSON sans perte");
+
+  const MODELS_DIR = path.join(PROJECT, "public", "models");
+  const wanted = new Set(Object.values(DECOR).map((m) => m.file));
+  const present = new Set(fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".glb")));
+  assert.deepEqual([...present].sort(), [...wanted].sort());
+  const license = fs.readFileSync(path.join(MODELS_DIR, "LICENSE.txt"), "utf8");
+  assert.ok(/CC0/.test(license));
+  let total = 0;
+  for (const file of wanted) {
+    const bytes = fs.readFileSync(path.join(MODELS_DIR, file));
+    total += bytes.length;
+    assert.equal(bytes.subarray(0, 4).toString(), "glTF", `${file}: pas un GLB`);
+    assert.ok(bytes.length < 200_000, `${file}: trop lourd (${bytes.length})`);
+    const jsonLength = bytes.readUInt32LE(12);
+    const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString());
+    assert.ok(!(gltf.nodes ?? []).some((n) => /collider/i.test(n.name ?? "")), `${file}: maillage de collision present`);
+    assert.ok((gltf.images ?? []).every((img) => img.mimeType === "image/webp"), `${file}: texture non WebP`);
+    assert.ok((gltf.meshes ?? []).length >= 1);
+    assert.ok(license.includes(file.replace(".glb", "")), `${file}: absent du fichier de licence`);
+  }
+  assert.ok(total < 800_000, `modeles trop lourds : ${total}`);
+  ok("modeles 3D : chaque fichier du catalogue present et inversement, GLB valides, legers, sans maillage de collision, textures WebP, cites dans la licence CC0");
+}
+
+{
+  const art = (id, width) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height: 0.45 });
+  const build = (n, count = 4) =>
+    planHall({
+      doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${i}` })),
+      paintings: [art("a", 1.7), art("b", 1.7), art("c", 0.8)],
+      lecterns: Array.from({ length: count }, (_, i) => art(`l${i}`, 0.64)),
+      footprint: (a) => a.width + 0.9,
+      extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
+      centerHeight: () => 1.55,
+      minGap: 0.5,
+      barrierDistance: 0.9,
+    });
+
+  for (const n of [0, 1, 3, 7, 12, 30]) {
+    for (const count of [0, 1, 4, 6]) {
+      const hall = build(n, count);
+      const { lecterns, bounds, decor } = hall;
+      assert.equal(lecterns.length, count);
+      assert.deepEqual(lecterns.map((l) => l.artwork.id), Array.from({ length: count }, (_, i) => `l${i}`));
+      for (const [i, a] of lecterns.entries()) {
+        assert.ok(a.x - a.radius >= bounds.west && a.x + a.radius <= bounds.east && a.z - a.radius >= bounds.north && a.z + a.radius <= bounds.south);
+        assert.ok(a.z + a.radius <= bounds.south - 0.9 - 0.4, "pupitre dans le cordon sud");
+        for (const b of lecterns.slice(i + 1)) assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9, "pupitres qui se chevauchent");
+        for (const d of decor) assert.ok(Math.max(Math.abs(a.x - d.x), Math.abs(a.z - d.z)) >= a.radius + d.radius - 1e-9, `pupitre contre ${d.model} (n=${n}, ${count})`);
+        assert.ok(Math.abs(a.rotY) < 1e-9);
+      }
+      if (count > 1) {
+        near(lecterns[0].x, -lecterns.at(-1).x);
+        near(lecterns[1].x - lecterns[0].x, LECTERN_SPACING);
+      }
+    }
+  }
+  assert.equal(LECTERN_RADIUS, planLecterns({ west: -8, east: 8, north: -6, south: 6 }, 1)[0].radius);
+  assert.deepEqual(JSON.parse(JSON.stringify(build(3).lecterns)), build(3).lecterns);
+  ok("pupitres : alignes, symetriques et espaces, dans le hall et hors du cordon, sans chevaucher ni les autres, ni les statues, bustes, amphores et plantes (0 a 30 promotions, 0 a 6 pupitres)");
+
+  const PAGE = { width: 1400, height: Math.round((1400 * LECTERN_PAGE.height) / LECTERN_PAGE.width), margin: 80 };
+  const measure = (text, size) => text.length * size * 0.58;
+  for (const lang of ["fr", "en"]) {
+    for (const lectern of LECTERNS) {
+      const paragraphs = lectern.paragraphs[lang];
+      const result = layoutPage({ author: lectern.author[lang], title: lectern.title[lang], paragraphs }, PAGE, measure);
+      assert.ok(result.fits, `${lectern.id}/${lang}: le texte ne tient pas sur la page`);
+      assert.ok(result.bodySize >= 26, `${lectern.id}/${lang}: texte trop petit (${result.bodySize})`);
+      const body = result.lines.filter((l) => l.kind === "body");
+      const titles = result.lines.filter((l) => l.kind === "title");
+      assert.equal(body.map((l) => l.text).join(" ").replace(/\s+/g, " "), paragraphs.join(" ").replace(/\s+/g, " "), `${lectern.id}/${lang}: texte perdu ou modifie`);
+      assert.equal(titles.map((l) => l.text).join(" "), lectern.title[lang]);
+      assert.ok(titles.length <= 3);
+      for (const line of result.lines) {
+        assert.ok(line.text.length > 0 && line.x >= PAGE.margin && line.y <= PAGE.height - PAGE.margin + 1e-9, `${lectern.id}/${lang}: ligne hors page`);
+        assert.ok(measure(line.text, line.size) <= PAGE.width - 2 * PAGE.margin + 1e-9, `${lectern.id}/${lang}: ligne trop large`);
+      }
+      const ys = result.lines.map((l) => l.y);
+      assert.deepEqual([...ys].sort((a, b) => a - b), ys);
+    }
+  }
+  ok("pupitres : chaque texte, francais et anglais, tient entierement sur la page sans rien perdre, lignes dans les marges, police lisible");
+
+  const long = "mot ".repeat(1500).trim();
+  const overflow = layoutPage({ title: "Titre", paragraphs: [long] }, PAGE, measure);
+  assert.equal(overflow.fits, false);
+  assert.equal(overflow.bodySize, 22);
+  assert.deepEqual(wrapWords("", 500, 20, "body", measure), []);
+  assert.deepEqual(wrapWords("unmotvraimenttreslongquidepasselalargeur", 100, 20, "body", measure), ["unmotvraimenttreslongquidepasselalargeur"]);
+  const noAuthor = layoutPage({ title: "Seul", paragraphs: [] }, PAGE, measure);
+  assert.ok(noAuthor.fits && noAuthor.lines.every((l) => l.kind === "title"));
+  ok("pupitres : un texte trop long est signale (jamais coupe en silence), un mot plus large que la page reste entier, page sans auteur ni texte");
+
+  const whole = await buildHallCatalog({ base: "/b" });
+  assert.equal(whole.lecterns.length, LECTERNS.length);
+  assert.equal(new Set(whole.lecterns.map((l) => l.id)).size, LECTERNS.length);
+  assert.ok(whole.lecterns.every((l) => l.width === LECTERN_PAGE.width && l.height === LECTERN_PAGE.height && !("image" in l) && l.section === "hall"));
+  assert.deepEqual(whole.lecterns.map((l) => l.texts.fr.description.split("\n\n").length), [2, 1, 4, 1]);
+  assert.deepEqual(whole.lecterns.map((l) => l.texts.en.description.split("\n\n").length), [2, 1, 4, 1]);
+  assert.ok(whole.lecterns.every((l) => l.texts.fr.title && l.texts.en.title && l.texts.fr.author && l.texts.en.author));
+  assert.ok(whole.lecterns[2].texts.fr.description.includes("trombinoscope"));
+  assert.ok(whole.lecterns[1].texts.fr.description.includes("2024"));
+  for (const lectern of LECTERNS) {
+    assert.equal(lectern.paragraphs.fr.length, lectern.paragraphs.en.length, `${lectern.id}: nombre de paragraphes different`);
+    lectern.paragraphs.fr.forEach((fr, i) => {
+      const en = lectern.paragraphs.en[i];
+      assert.ok(/[.:]$/.test(fr) && /[.:]$/.test(en), `${lectern.id} #${i}: paragraphe qui ne finit pas proprement`);
+      const ratio = en.length / fr.length;
+      assert.ok(ratio > 0.78 && ratio < 1.1, `${lectern.id} #${i}: traduction de longueur suspecte (${ratio.toFixed(2)})`);
+    });
+    assert.ok(lectern.title.fr.length > 0 && lectern.title.en.length > 0 && !/[.,;:]$/.test(lectern.title.en));
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(whole)), whole);
+  assert.equal(whole.modelsBase, "/b/models");
+  ok("pupitres : quatre textes de l'ancienne page d'accueil, sans image, 2/1/4/1 paragraphes dans les deux langues, JSON sans perte");
 }
 
 {
