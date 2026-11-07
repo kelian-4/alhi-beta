@@ -10,24 +10,22 @@ import type { Section } from './data/sections';
 import { settings } from './data/settings';
 import { onLanguageChange } from './i18n/language';
 import { t } from './i18n/strings';
-import { doorSpawn, hallSpawn, planHall, type HallSpawn } from './rooms/hallPlan';
+import { hallSpawn, planHall } from './rooms/hallPlan';
 import { centerHeightFor, type LayoutOptions } from './rooms/layout';
-import { planRooms, roomTitle, type RoomPlan } from './rooms/plan';
-import { BACK_DOOR, RoomManager, type RoomInfo } from './rooms/RoomManager';
+import { roomTitle, type RoomPlan } from './rooms/plan';
+import { planRooms } from './rooms/roomPlans';
+import { RoomManager, type RoomInfo } from './rooms/RoomManager';
 import { Museum } from './scene/Museum';
 import { createReflectionMap } from './scene/reflections';
 import { AimHint, type AimTarget } from './ui/AimHint';
 import { ArtworkCard } from './ui/ArtworkCard';
-import { createControlsHint } from './ui/ControlsHint';
 import { EntryScreen } from './ui/EntryScreen';
-import { Fade } from './ui/Fade';
 import { Minimap } from './ui/Minimap';
 import { RoomMap } from './ui/RoomMap';
 import { Toast } from './ui/Toast';
 import { ArtworkViewer } from './viewer/ArtworkViewer';
 
 const DOOR_REACH = 3.2;
-const PASS_DEPTH = 0.55;
 const PROMO_PREFIX = 'promo:';
 const HALL_SECTION: Section = { id: 'hall', name: { fr: 'Hall', en: 'Hall' }, wall: '#d9d1be' };
 
@@ -39,6 +37,8 @@ const layoutOptions: LayoutOptions = { ...settings.rooms, ...settings.artworks }
 const hall = planHall({
   doors: catalog.periods.map((period) => ({ id: PROMO_PREFIX + period.id, label: period.label })),
   paintings: catalog.hall.paintings,
+  mural: catalog.hall.mural ?? undefined,
+  fresco: catalog.hall.fresco ?? undefined,
   lecterns: catalog.hall.lecterns,
   footprint: (artwork) => {
     const extent = horizontalExtent(artwork);
@@ -48,6 +48,7 @@ const hall = planHall({
   centerHeight: (artwork) => centerHeightFor(artwork, layoutOptions),
   minGap: layoutOptions.minGap,
   barrierDistance: settings.barriers.distance,
+  doorWidth: settings.rooms.door.width,
 });
 const hallRoom: RoomPlan = { section: HALL_SECTION, artworks: hall.layout.placed.map((placed) => placed.artwork), hall };
 
@@ -70,11 +71,8 @@ hud.className = 'hud';
 container.append(hud);
 const minimap = new Minimap(hud, () => openRoomMap());
 const toast = new Toast(container);
-const fade = new Fade(container);
 
-let busy = false;
 let doorTarget: string | null = null;
-let currentPeriod: MuseumPeriod | null = null;
 
 const rooms = new RoomManager({
   scene: museum.scene,
@@ -84,11 +82,13 @@ const rooms = new RoomManager({
   layout: layoutOptions,
   barriers: settings.barriers,
   hang: { maxAnisotropy, reflections, spotStrength: settings.artworks.spotStrength },
-  lights: { count: Math.max(settings.visit.perRoom, catalog.hall.paintings.length), fadeDuration: settings.lights.fadeDuration },
+  lights: { count: Math.max(settings.visit.perRoom + 2, hall.layout.placed.length), fadeDuration: settings.lights.fadeDuration },
   modelsBase: catalog.hall.modelsBase,
-  onRoomChange: (room, total) => {
-    minimap.setRoom(minimapRoom(room, total));
-    if (!entry.isOpen && !busy) announceRoom(room, total);
+  outsideUrl: catalog.hall.outsideUrl,
+  environment: reflections,
+  onRoomChange: (room) => {
+    minimap.setRoom(minimapRoom(room));
+    if (!entry.isOpen) announceRoom(room);
   },
 });
 
@@ -99,69 +99,37 @@ const entry = new EntryScreen(container, hud, controls, {
   loadingBar: settings.loadingBar,
   onEnter: () => {
     const room = rooms.current;
-    if (room) announceRoom(room, rooms.rooms.length);
+    if (room) announceRoom(room);
   },
 });
-createControlsHint(container, controls);
 
 function periodOfDoor(id: string): MuseumPeriod | undefined {
   return catalog.periods.find((period) => PROMO_PREFIX + period.id === id);
 }
 
-function place(spawn: HallSpawn | null): void {
-  const start = rooms.start;
-  const x = spawn?.x ?? start.position.x;
-  const z = spawn?.z ?? start.position.z;
-  const lookX = spawn?.lookX ?? start.lookAt.x;
-  const lookZ = spawn?.lookZ ?? start.lookAt.z;
-  museum.camera.position.set(x, settings.camera.eyeHeight, z);
-  museum.camera.lookAt(lookX, settings.camera.eyeHeight, lookZ);
-}
-
 async function createMuseum(): Promise<void> {
-  prefetchImages(catalog.hall.paintings.flatMap((artwork) => artwork.image ?? []));
+  prefetchImages(hall.layout.placed.flatMap((placed) => placed.artwork.image ?? []));
   rooms.plan([hallRoom]);
-  place(hallSpawn(hall));
+  const spawn = hallSpawn(hall);
+  museum.camera.position.set(spawn.x, settings.camera.eyeHeight, spawn.z);
+  museum.camera.lookAt(spawn.lookX, settings.camera.eyeHeight, spawn.lookZ);
   await rooms.enter((done, total) => entry.setProgress(done, total));
   entry.setReady();
 }
 
-async function travel(plans: RoomPlan[], spawn: HallSpawn | null, period: MuseumPeriod | null, openDoor?: string): Promise<void> {
-  busy = true;
-  controls.enabled = false;
-  await fade.out();
-  currentPeriod = period;
-  prefetchImages(plans.flatMap((plan) => plan.artworks.flatMap((artwork) => artwork.image ?? [])));
-  rooms.plan(plans);
-  place(spawn);
-  await rooms.enter(() => {});
-  if (openDoor) rooms.openLeaf(openDoor, false);
-  const room = rooms.current;
-  if (room) announceRoom(room, rooms.rooms.length);
-  await fade.in();
-  controls.enabled = true;
-  busy = false;
+function galleryTotal(): number {
+  return rooms.rooms.filter((room) => !room.hall).length;
 }
 
-function enterPromotion(period: MuseumPeriod): Promise<void> {
-  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom);
-  plans[0].returnDoor = true;
-  return travel(plans, null, period);
+function captionOf(room: RoomInfo): string {
+  return room.hall ? t().hall.caption : t().room.caption(room.index, galleryTotal(), roomTitle(room));
 }
 
-function returnToHall(from: string): Promise<void> {
-  return travel([hallRoom], doorSpawn(hall, from), null, from);
+function announceRoom(room: RoomInfo): void {
+  toast.show(captionOf(room), 3000);
 }
 
-function captionOf(room: RoomInfo, total: number): string {
-  return room.hall ? t().hall.caption : t().room.caption(room.index + 1, total, roomTitle(room));
-}
-
-function announceRoom(room: RoomInfo, total: number): void {
-  toast.show(captionOf(room, total), 3000);
-}
-
-function minimapRoom(room: RoomInfo, total: number) {
+function minimapRoom(room: RoomInfo) {
   return {
     bounds: room.bounds,
     barrierDistance: settings.barriers.distance,
@@ -170,14 +138,14 @@ function minimapRoom(room: RoomInfo, total: number) {
     artWalls: room.layout.artWalls,
     walls: rooms.roomOf(room.index)!.walls,
     artworks: [...room.layout.placed],
-    caption: captionOf(room, total),
+    caption: captionOf(room),
   };
 }
 
 onLanguageChange(() => {
   rooms.refreshTexts();
   const room = rooms.current;
-  if (room) minimap.setRoom(minimapRoom(room, rooms.rooms.length));
+  if (room) minimap.setRoom(minimapRoom(room));
 });
 
 const doorRaycaster = new THREE.Raycaster();
@@ -192,33 +160,18 @@ function pickDoor(pointer: THREE.Vector2): { id: string; distance: number } | nu
 
 function openDoor(id: string): boolean {
   const period = periodOfDoor(id);
-  if (period && period.artworks.length === 0) {
+  if (!period || rooms.isLeafOpen(id)) return false;
+  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, catalog.hall.paintings);
+  if (plans.length === 0) {
     toast.show(t().door.empty, 2500);
     return false;
   }
+  plans[0].lecterns = [period.book];
+  const previous = rooms.openDoor;
+  if (previous) rooms.closeLeaf(previous);
+  if (!rooms.attach(plans, id)) return false;
+  prefetchImages(plans.flatMap((plan) => plan.artworks.flatMap((artwork) => artwork.image ?? [])));
   return rooms.openLeaf(id);
-}
-
-function checkPassage(): void {
-  const info = rooms.current;
-  const room = rooms.currentRoom;
-  if (busy || !info || !room) return;
-  const position = museum.camera.position;
-  for (const opening of info.openings) {
-    if (!opening.leaf || !rooms.isLeafOpen(opening.id)) continue;
-    const wall = room.walls[opening.wall];
-    const offset = position.clone().sub(wall.center);
-    const along = offset.dot(wall.right);
-    const beyond = -offset.dot(wall.normal);
-    if (Math.abs(along - opening.offset) > settings.rooms.door.width / 2 || beyond < PASS_DEPTH) continue;
-    if (info.hall) {
-      const period = periodOfDoor(opening.id);
-      if (period) void enterPromotion(period);
-    } else if (opening.id === BACK_DOOR) {
-      void returnToHall(PROMO_PREFIX + (currentPeriod?.id ?? ''));
-    }
-    return;
-  }
 }
 
 const reach = settings.barriers.distance + settings.barriers.maxDistanceFromRope;
@@ -239,7 +192,7 @@ const SCREEN_CENTER = new THREE.Vector2(0, 0);
 museum.onUpdate((delta) => {
   rooms.update(museum.camera.position, delta);
   viewer.update(delta);
-  const exploring = controls.enabled && !busy;
+  const exploring = controls.enabled;
   const hit = exploring ? pickArtworkPart(SCREEN_CENTER, museum.camera, rooms.artworksRoot) : null;
   const looked = hit?.group ?? null;
   const near = looked !== null && isNear(looked);
@@ -251,13 +204,12 @@ museum.onUpdate((delta) => {
   roomMap.update(museum.camera);
   const target: AimTarget = near ? 'view-near' : doorTarget ? 'open-door' : 'none';
   aimHint.update(controls.isLocked && exploring, target);
-  if (exploring) checkPassage();
 });
 
 function openRoomMap(): boolean {
   const room = rooms.current;
-  if (!room || !controls.enabled || busy || viewer.isActive || roomMap.isOpen) return false;
-  roomMap.open(minimapRoom(room, rooms.rooms.length));
+  if (!room || !controls.enabled || viewer.isActive || roomMap.isOpen) return false;
+  roomMap.open(minimapRoom(room));
   return true;
 }
 
@@ -268,7 +220,7 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (!['Enter', 'KeyE'].includes(event.code) || event.repeat || event.target instanceof HTMLButtonElement) return;
-  if (viewer.group || !controls.enabled || busy) return;
+  if (viewer.group || !controls.enabled) return;
   if (card.current) {
     viewer.requestStart(card.current);
     event.preventDefault();

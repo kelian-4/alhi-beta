@@ -1,8 +1,10 @@
-Modeles 3D du hall
+Modeles 3D du musee
 
-statue-grecque-1, statue-grecque-2 : projet MomusPark, Polygonal Mind
-buste-anubis, buste-bastet : projet Tomb Chaser, Polygonal Mind
-amphore, plante : projet Crystal Crossroads, Polygonal Mind
+buste-anubis, buste-bastet, jarre : projet Tomb Chaser, Polygonal Mind
+buste-pierre, colonne, banc-pierre : projet CA World, Polygonal Mind
+banc-bois, monstera : projet Transit, Polygonal Mind
+canape, topiaire, lampadaire : projet Avatar Show, Polygonal Mind
+amphore, vase-gris, vase-vert, plante : projet Crystal Crossroads, Polygonal Mind
 
 Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind
 Origine : https://github.com/PolygonalMind/initiative-opensource-release

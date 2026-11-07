@@ -16,6 +16,8 @@ export interface Artwork {
   width: number;
   height: number;
   source?: string;
+  role?: 'group';
+  page?: { center?: boolean; columns?: number };
 }
 
 export function textsOf(artwork: Artwork): ArtworkTexts {

@@ -4,6 +4,7 @@ import type { Room } from '../scene/Room';
 import type { Artwork } from './artworksData';
 import { createArtwork, markShared } from './createArtwork';
 import { fetchImage } from './imageCache';
+import { createPageTexture } from './pageTexture';
 import { createPlaceholderTexture } from './placeholder';
 
 export interface HangOptions {
@@ -34,6 +35,7 @@ export function hangArtworks(placed: readonly PlacedArtwork[], room: Room, optio
 }
 
 export async function loadArtworkTexture(artwork: Artwork, maxAnisotropy: number): Promise<THREE.Texture> {
+  if (artwork.page) return createPageTexture(artwork, maxAnisotropy);
   if (!artwork.image) return createPlaceholderTexture(artwork, maxAnisotropy);
   try {
     const bitmap = await createImageBitmap(await fetchImage(artwork.image), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -49,7 +51,7 @@ export async function loadArtworkTexture(artwork: Artwork, maxAnisotropy: number
     texture.needsUpdate = true;
     return texture;
   } catch {
-    console.warn(`Immagine di "${artwork.id}" non caricata (${artwork.image}): uso un'immagine simbolica`);
+    console.warn(`Image de "${artwork.id}" non chargée (${artwork.image}) : image de remplacement utilisée`);
     return createPlaceholderTexture(artwork, maxAnisotropy);
   }
 }

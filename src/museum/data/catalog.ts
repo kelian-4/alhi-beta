@@ -6,12 +6,16 @@ export interface MuseumPeriod {
   label: string;
   sections: Section[];
   artworks: Artwork[];
+  book: Artwork;
 }
 
 export interface MuseumHall {
   paintings: Artwork[];
+  mural: Artwork | null;
+  fresco: Artwork | null;
   lecterns: Artwork[];
   modelsBase: string;
+  outsideUrl: string;
 }
 
 export interface MuseumCatalog {
@@ -26,8 +30,11 @@ export function readCatalog(): MuseumCatalog {
     periods: Array.isArray(data.periods) ? data.periods : [],
     hall: {
       paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [],
+      mural: data.hall?.mural ?? null,
+      fresco: data.hall?.fresco ?? null,
       lecterns: Array.isArray(data.hall?.lecterns) ? data.hall.lecterns : [],
       modelsBase: data.hall?.modelsBase ?? '',
+      outsideUrl: data.hall?.outsideUrl ?? '',
     },
   };
 }

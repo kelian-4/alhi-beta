@@ -1,5 +1,5 @@
 import type { RoomBounds, WallId } from '../scene/Room';
-import { placeArtworks, planWalls, type LayoutOptions, type RoomLayout } from './layout';
+import { placeArtworks, planIntro, planWalls, type LayoutOptions, type RoomLayout } from './layout';
 import type { RoomPlan } from './plan';
 
 export interface PlacedRoom {
@@ -26,7 +26,8 @@ export function planFloor(plans: readonly RoomPlan[], options: LayoutOptions & {
     const cell = cells[index];
     const previous = index > 0 ? sideTowards(cell, cells[index - 1]) : undefined;
     const next = index < plans.length - 1 ? sideTowards(cell, cells[index + 1]) : undefined;
-    const walls = planWalls(plan.artworks, { entrance: previous ?? 'sud', exit: next }, options);
+    const passage = { entrance: previous ?? 'sud', exit: next };
+    const walls = plan.kind === 'intro' ? planIntro(plan.artworks, passage, options) : planWalls(plan.artworks, passage, options);
     return { cell, doors: { previous, next }, walls };
   });
 

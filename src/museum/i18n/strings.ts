@@ -41,6 +41,7 @@ const fr = {
     expandMap: 'Agrandir le plan',
     closeMap: '✕ Fermer',
     closeMapLabel: 'Fermer le plan',
+    groupPhoto: (name: string) => `Photo de groupe · ${name}`,
     works: 'Les cadres de cette salle',
     you: 'Vous êtes ici',
     rope: 'Cordon',
@@ -59,10 +60,6 @@ const fr = {
   },
   aim: {
     viewNear: 'Cliquez pour voir de plus près',
-  },
-  hint: {
-    title: 'Cliquez pour continuer la visite',
-    help: 'Le bouton <span class="hint__key">?</span> en haut à droite rouvre les instructions',
   },
   viewer: {
     label: 'Vue rapprochée',
@@ -120,6 +117,7 @@ const en: Strings = {
     expandMap: 'Enlarge the map',
     closeMap: '✕ Close',
     closeMapLabel: 'Close the map',
+    groupPhoto: (name) => `Group photo · ${name}`,
     works: 'Frames in this room',
     you: 'You are here',
     rope: 'Rope',
@@ -138,10 +136,6 @@ const en: Strings = {
   },
   aim: {
     viewNear: 'Click to take a closer look',
-  },
-  hint: {
-    title: 'Click to continue your visit',
-    help: 'The <span class="hint__key">?</span> button at the top right reopens the instructions',
   },
   viewer: {
     label: 'Close-up view',

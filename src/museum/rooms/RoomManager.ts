@@ -7,10 +7,14 @@ import { t } from '../i18n/strings';
 import type { BarrierConfig } from '../scene/Barriers';
 import gsap from 'gsap';
 import { createLectern } from '../artworks/createLectern';
+import { OUTSIDE } from '../data/outside';
 import { buildDecor } from '../scene/decor';
+import { createOutside } from '../scene/outside';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
-import type { DecorItem } from './decorPlan';
+import { shiftBranch } from './branchPlan';
+import { planRoomDecor, type DecorItem, type Rect } from './decorPlan';
 import type { PlacedLectern } from './hallPlan';
+import { planEntranceLecterns } from './lecternPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
 import { LightPool } from './LightPool';
@@ -19,6 +23,8 @@ import { roomTitle, type RoomPlan } from './plan';
 export interface RoomInfo extends Pick<RoomPlan, 'section' | 'part'>, PlacedRoom {
   index: number;
   hall: boolean;
+  outside: boolean;
+  kind?: 'intro';
   decor: DecorItem[];
   lecterns: PlacedLectern[];
   openings: Opening[];
@@ -39,6 +45,8 @@ export interface RoomManagerOptions {
   hang: HangOptions;
   lights: { count: number; fadeDuration: number };
   modelsBase: string;
+  outsideUrl: string;
+  environment?: THREE.Texture;
   onRoomChange: (room: RoomInfo, total: number) => void;
 }
 
@@ -53,12 +61,12 @@ interface Slot {
   decorColliders: THREE.Box3[];
   lecterns: THREE.Group | null;
   lecternColliders: THREE.Box3[];
+  outside: THREE.Mesh | null;
 }
 
 const START_DISTANCE = 1.5;
 const LEAF_OPEN_ANGLE = 1.75;
 const LEAF_OPEN_DURATION = 0.9;
-export const BACK_DOOR = 'retour';
 
 export class RoomManager {
   readonly artworksRoot = new THREE.Group();
@@ -68,6 +76,7 @@ export class RoomManager {
   private readonly lights: LightPool;
   private slots: Slot[] = [];
   private currentIndex = -1;
+  private branchDoor: string | null = null;
   private readonly uploadQueue: (() => void)[] = [];
 
   constructor(options: RoomManagerOptions) {
@@ -103,11 +112,11 @@ export class RoomManager {
   }
 
   isLeafOpen(id: string): boolean {
-    return this.slots[this.currentIndex]?.opened.has(id) ?? false;
+    return this.slots[0]?.opened.has(id) ?? false;
   }
 
   openLeaf(id: string, animate = true): boolean {
-    const slot = this.slots[this.currentIndex];
+    const slot = this.slots[0];
     const leaf = slot?.room?.leaves[id];
     if (!slot || !leaf || slot.opened.has(id)) return false;
     slot.opened.add(id);
@@ -119,36 +128,113 @@ export class RoomManager {
     return true;
   }
 
+  closeLeaf(id: string): void {
+    const slot = this.slots[0];
+    const leaf = slot?.room?.leaves[id];
+    if (!slot || !leaf || !slot.opened.delete(id)) return;
+    const box = slot.room!.leafColliders[id];
+    if (box && !this.colliders.includes(box)) this.colliders.push(box);
+    gsap.to(leaf.rotation, { y: 0, duration: LEAF_OPEN_DURATION, ease: 'power2.inOut' });
+  }
+
+  get openDoor(): string | null {
+    return this.branchDoor;
+  }
+
+  attach(plans: readonly RoomPlan[], doorId: string): boolean {
+    const hall = this.slots[0];
+    if (!hall?.info.hall || plans.length === 0 || this.currentIndex !== 0) return false;
+    const opening = hall.info.openings.find((item) => item.id === doorId);
+    if (!opening) return false;
+    this.detach();
+
+    const thickness = this.options.room.wallThickness;
+    const floor = planFloor(plans, { ...this.options.layout, wallThickness: thickness });
+    const shifted = shiftBranch(floor, hall.info.bounds, opening.offset, thickness);
+    const slots = plans.map((plan, position) => this.makeSlot(this.slots.length + position, plan, shifted[position]));
+    this.slots.push(...slots);
+    this.branchDoor = doorId;
+    this.arrange(this.currentIndex);
+    this.refreshImages(this.currentIndex);
+    return true;
+  }
+
+  detach(): void {
+    for (const slot of this.slots.slice(1)) this.teardown(slot);
+    this.slots = this.slots.slice(0, 1);
+    this.branchDoor = null;
+  }
+
   plan(plans: readonly RoomPlan[]): void {
     for (const slot of this.slots) this.teardown(slot);
     this.lights.assign([]);
     this.currentIndex = -1;
-
+    this.branchDoor = null;
     const hall = plans.length === 1 ? plans[0].hall : undefined;
     const floor: PlacedRoom[] = hall
       ? [{ bounds: hall.bounds, doors: {}, layout: hall.layout }]
       : planFloor(plans, { ...this.options.layout, wallThickness: this.options.room.wallThickness });
-    this.slots = plans.map((plan, index) => {
-      const placed = floor[index];
-      const openings: Opening[] = hall
-        ? hall.openings
-        : [placed.doors.previous, placed.doors.next]
-            .filter((wall) => wall !== undefined)
-            .map((wall) => ({ id: wall, wall, offset: 0 }));
-      if (!hall && index === 0 && plan.returnDoor) openings.push({ id: BACK_DOOR, wall: 'sud', offset: 0, leaf: true });
-      return {
-        info: { index, section: plan.section, part: plan.part, hall: Boolean(hall), decor: hall?.decor ?? [], lecterns: hall?.lecterns ?? [], openings, labels: hall?.labels ?? {}, ...placed },
-        room: null,
-        artworks: null,
-        images: 'none',
-        generation: 0,
-        opened: new Set<string>(),
-        decor: null,
-        decorColliders: [],
-        lecterns: null,
-        lecternColliders: [],
-      };
-    });
+    this.slots = plans.map((plan, index) => this.makeSlot(index, plan, floor[index]));
+  }
+
+  private makeSlot(index: number, plan: RoomPlan, placed: PlacedRoom): Slot {
+    const hall = plan.hall;
+    const openings: Opening[] = hall
+      ? hall.openings
+      : [placed.doors.previous, placed.doors.next]
+          .filter((wall) => wall !== undefined)
+          .map((wall) => ({ id: wall, wall, offset: 0 }));
+    const lecterns: PlacedLectern[] = hall
+      ? hall.lecterns
+      : planEntranceLecterns(placed.bounds, plan.lecterns?.length ?? 0).map((spot, position) => ({ ...spot, artwork: plan.lecterns![position] }));
+    const decor = hall ? hall.decor : this.decorFor(plan, placed, openings, lecterns);
+    return {
+      info: {
+        index,
+        section: plan.section,
+        part: plan.part,
+        kind: plan.kind,
+        hall: Boolean(hall),
+        outside: Boolean(hall?.outside),
+        decor,
+        lecterns,
+        openings,
+        labels: hall?.labels ?? {},
+        ...placed,
+      },
+      room: null,
+      artworks: null,
+      images: 'none',
+      generation: 0,
+      opened: new Set<string>(),
+      decor: null,
+      decorColliders: [],
+      lecterns: null,
+      lecternColliders: [],
+      outside: null,
+    };
+  }
+
+  private decorFor(plan: RoomPlan, placed: PlacedRoom, openings: readonly Opening[], lecterns: readonly PlacedLectern[]): DecorItem[] {
+    const { bounds } = placed;
+    const obstacles: Rect[] = lecterns.map((item) => ({ minX: item.x - item.radius, maxX: item.x + item.radius, minZ: item.z - item.radius, maxZ: item.z + item.radius }));
+    const group = placed.layout.placed.find((item) => item.artwork.role === 'group');
+    const centerX = (bounds.west + bounds.east) / 2;
+    const centerZ = (bounds.north + bounds.south) / 2;
+    const focus = group
+      ? { nord: { x: centerX, z: bounds.north }, sud: { x: centerX, z: bounds.south }, ovest: { x: bounds.west, z: centerZ }, est: { x: bounds.east, z: centerZ } }[group.wall]
+      : undefined;
+    return planRoomDecor(
+      {
+        bounds,
+        openings,
+        artWalls: placed.layout.artWalls,
+        barrierDistance: this.options.barriers.distance,
+        doorWidth: this.options.room.door.width,
+        obstacles,
+      },
+      { seed: plan.seed ?? 0, focus },
+    );
   }
 
   async enter(onProgress: (done: number, total: number) => void): Promise<void> {
@@ -213,14 +299,18 @@ export class RoomManager {
   private setCurrent(index: number): void {
     this.currentIndex = index;
     this.arrange(index);
+    this.refreshImages(index);
+    const current = this.slots[index];
+    this.lights.assign(current.artworks?.children ?? []);
+    this.options.onRoomChange(current.info, this.slots.length);
+  }
+
+  private refreshImages(index: number): void {
     const { imageRadius } = this.options.room;
     for (const slot of this.slots) {
       if (Math.abs(slot.info.index - index) <= imageRadius) void this.loadImages(slot);
       else this.unloadImages(slot);
     }
-    const current = this.slots[index];
-    this.lights.assign(current.artworks?.children ?? []);
-    this.options.onRoomChange(current.info, this.slots.length);
   }
 
   private arrange(index: number): void {
@@ -259,9 +349,10 @@ export class RoomManager {
     const previous = this.slots[info.index - 1]?.info;
     const next = this.slots[info.index + 1]?.info;
     const signs: Partial<Record<string, string>> = {};
-    if (info.openings.some((opening) => opening.id === BACK_DOOR)) signs[BACK_DOOR] = t().door.back;
-    if (previous && info.doors.previous) signs[info.doors.previous] = t().room.previousSign(previous.index + 1, roomTitle(previous));
-    if (next && info.doors.next) signs[info.doors.next] = t().room.nextSign(next.index + 1, roomTitle(next));
+    const number = (room: RoomInfo) => room.index + 1 - (this.slots[0]?.info.hall ? 1 : 0);
+    if (previous?.hall && info.doors.previous) signs[info.doors.previous] = t().door.back;
+    else if (previous && info.doors.previous) signs[info.doors.previous] = t().room.previousSign(number(previous), roomTitle(previous));
+    if (next && info.doors.next) signs[info.doors.next] = t().room.nextSign(number(next), roomTitle(next));
     return signs;
   }
 
@@ -281,6 +372,11 @@ export class RoomManager {
     });
     slot.room = room;
     this.roomsGroup.add(room.group);
+    if (info.outside) {
+      const centerX = (info.bounds.west + info.bounds.east) / 2;
+      slot.outside = createOutside(this.options.outsideUrl, new THREE.Vector3(centerX, OUTSIDE.eye, info.bounds.south + 4));
+      room.group.add(slot.outside);
+    }
   }
 
   private furnish(slot: Slot): void {
@@ -293,6 +389,7 @@ export class RoomManager {
     this.artworksRoot.add(slot.artworks);
     this.addLecterns(slot);
     void this.addDecor(slot);
+    if (slot.info.hall && this.branchDoor && this.slots[0] === slot) this.openLeaf(this.branchDoor, false);
   }
 
   private addLecterns(slot: Slot): void {
@@ -313,7 +410,7 @@ export class RoomManager {
   private async addDecor(slot: Slot): Promise<void> {
     if (slot.info.decor.length === 0) return;
     const generation = slot.generation;
-    const built = await buildDecor(slot.info.decor, this.options.modelsBase);
+    const built = await buildDecor(slot.info.decor, this.options.modelsBase, this.options.environment);
     if (slot.generation !== generation || !slot.room || !slot.artworks) return;
     slot.room.group.add(built.group);
     slot.decor = built.group;
@@ -353,6 +450,13 @@ export class RoomManager {
     slot.opened.clear();
     this.roomsGroup.remove(room.group);
     room.dispose();
+    if (slot.outside) {
+      const material = slot.outside.material as THREE.MeshBasicMaterial;
+      slot.outside.geometry.dispose();
+      material.map?.dispose();
+      material.dispose();
+      slot.outside = null;
+    }
   }
 
   private async loadImages(slot: Slot, onProgress?: (loaded: number, total: number) => void): Promise<void> {

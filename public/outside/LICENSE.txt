@@ -1,0 +1,10 @@
+Panorama exterieur vu a travers la porte vitree du hall
+
+Spruit Sunrise (prairie au lever du soleil, Afrique du Sud)
+Auteur : Greg Zaal, Poly Haven
+Source : https://polyhaven.com/a/spruit_sunrise
+Fichier repris des exemples de three.js : https://github.com/mrdoob/three.js (examples/textures/equirectangular/spruit_sunrise_1k.hdr)
+Licence : CC0 1.0 Universel (domaine public)
+          https://creativecommons.org/publicdomain/zero/1.0/
+
+Modifications : conversion de HDR en image ordinaire (exposition et courbe ajustees), agrandie a 2048 x 1024, format WebP.

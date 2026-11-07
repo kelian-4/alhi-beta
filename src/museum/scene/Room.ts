@@ -26,6 +26,7 @@ export interface Opening {
   wall: WallId;
   offset: number;
   leaf?: boolean;
+  glass?: boolean;
 }
 
 export interface RoomOptions {
@@ -94,9 +95,6 @@ const TRACK_SIZE = { width: 0.05, height: 0.045 };
 const LEAF_COLOR = 0x5a3b24;
 const LEAF_PANEL_COLOR = 0x6b4630;
 const LEAF_THICKNESS = 0.05;
-const TUNNEL_DEPTH = 1.9;
-const TUNNEL_FAR_COLOR = 0xfff1cf;
-const TUNNEL_SIDE_COLOR = 0xe6d3a8;
 
 const CORNICE: ProfilePoint[] = [
   { offset: -0.25, height: 0, shade: 0.8 },
@@ -149,8 +147,18 @@ function createMaterials(maxAnisotropy: number) {
       slab: new THREE.MeshStandardMaterial({ color: LEAF_COLOR, roughness: 0.55 }),
       panel: new THREE.MeshStandardMaterial({ color: LEAF_PANEL_COLOR, roughness: 0.5 }),
       brass: new THREE.MeshStandardMaterial({ color: 0xc29a4c, roughness: 0.3, metalness: 0.9 }),
-      far: new THREE.MeshBasicMaterial({ color: TUNNEL_FAR_COLOR }),
-      near: new THREE.MeshBasicMaterial({ color: TUNNEL_SIDE_COLOR }),
+    },
+    glassDoor: {
+      frame: new THREE.MeshStandardMaterial({ color: 0x2f2a24, roughness: 0.4, metalness: 0.7 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xc29a4c, roughness: 0.3, metalness: 0.9 }),
+      glass: new THREE.MeshStandardMaterial({
+        color: 0xbfe3ee,
+        roughness: 0.05,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
     },
   };
   for (const material of [created.trim, created.baseboard, created.fixture]) IN_FRONT.add(material);
@@ -289,18 +297,25 @@ export function createRoom(options: RoomOptions): Room {
       group.add(closure);
       closures[opening.id] = closure;
 
-      if (opening.leaf) {
-        const built = createLeaf(opening, frame, door, halfThickness, shared.leaf);
-        group.add(built.anchor, built.tunnel);
-        leaves[opening.id] = built.hinge;
-        disposables.push(...built.geometries);
+      if (opening.leaf || opening.glass) {
         const plug = new THREE.BoxGeometry(door.width, door.height, halfThickness + 0.12)
           .translate(offset, door.height / 2, -halfThickness / 2 - 0.06)
           .applyMatrix4(frame);
         plug.computeBoundingBox();
-        leafColliders[opening.id] = plug.boundingBox!.clone();
-        colliders.push(leafColliders[opening.id]);
+        const box = plug.boundingBox!.clone();
         plug.dispose();
+        colliders.push(box);
+        if (opening.leaf) {
+          const built = createLeaf(opening, frame, door, halfThickness, shared.leaf);
+          group.add(built.anchor);
+          leaves[opening.id] = built.hinge;
+          leafColliders[opening.id] = box;
+          disposables.push(...built.geometries);
+        } else {
+          const built = createGlassDoor(opening, frame, door, halfThickness, shared.glassDoor);
+          group.add(built.anchor);
+          disposables.push(...built.geometries);
+        }
       }
     }
   }
@@ -538,8 +553,12 @@ interface LeafMaterials {
   slab: THREE.Material;
   panel: THREE.Material;
   brass: THREE.Material;
-  far: THREE.Material;
-  near: THREE.Material;
+}
+
+interface GlassMaterials {
+  frame: THREE.Material;
+  brass: THREE.Material;
+  glass: THREE.Material;
 }
 
 function createLeaf(
@@ -548,7 +567,7 @@ function createLeaf(
   door: { width: number; height: number },
   halfThickness: number,
   materials: LeafMaterials,
-): { anchor: THREE.Group; hinge: THREE.Group; tunnel: THREE.Group; geometries: THREE.BufferGeometry[] } {
+): { anchor: THREE.Group; hinge: THREE.Group; geometries: THREE.BufferGeometry[] } {
   const geometries: THREE.BufferGeometry[] = [];
   const box = (w: number, h: number, d: number) => {
     const geometry = new THREE.BoxGeometry(w, h, d);
@@ -588,23 +607,48 @@ function createLeaf(
 
   for (const mesh of hinge.children) mesh.userData.openingId = opening.id;
 
-  const tunnel = new THREE.Group();
-  tunnel.position.setFromMatrixPosition(frame);
-  tunnel.quaternion.setFromRotationMatrix(frame);
-  const far = -(halfThickness + TUNNEL_DEPTH);
-  const middle = -(halfThickness + TUNNEL_DEPTH / 2);
-  const wall = (material: THREE.Material, scale: [number, number], position: [number, number, number], rotation: [number, number]) => {
-    const mesh = new THREE.Mesh(unitPlane, material);
-    mesh.scale.set(scale[0], scale[1], 1);
-    mesh.position.set(...position);
-    mesh.rotation.set(rotation[0], rotation[1], 0);
-    tunnel.add(mesh);
-  };
-  wall(materials.far, [door.width, door.height], [opening.offset, door.height / 2, far], [0, 0]);
-  wall(materials.near, [TUNNEL_DEPTH, door.height], [opening.offset - door.width / 2, door.height / 2, middle], [0, Math.PI / 2]);
-  wall(materials.near, [TUNNEL_DEPTH, door.height], [opening.offset + door.width / 2, door.height / 2, middle], [0, -Math.PI / 2]);
-  wall(materials.near, [door.width, TUNNEL_DEPTH], [opening.offset, door.height, middle], [Math.PI / 2, 0]);
-  wall(materials.near, [door.width, TUNNEL_DEPTH], [opening.offset, 0, middle], [-Math.PI / 2, 0]);
+  return { anchor, hinge, geometries };
+}
 
-  return { anchor, hinge, tunnel, geometries };
+function createGlassDoor(
+  opening: Opening,
+  frame: THREE.Matrix4,
+  door: { width: number; height: number },
+  halfThickness: number,
+  materials: GlassMaterials,
+): { anchor: THREE.Group; geometries: THREE.BufferGeometry[] } {
+  const geometries: THREE.BufferGeometry[] = [];
+  const anchor = new THREE.Group();
+  anchor.position.set(opening.offset, 0, -halfThickness / 2).applyMatrix4(frame);
+  anchor.quaternion.setFromRotationMatrix(frame);
+
+  const bar = (material: THREE.Material, width: number, height: number, depth: number, x: number, y: number, z = 0) => {
+    const geometry = new THREE.BoxGeometry(width, height, depth);
+    geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    anchor.add(mesh);
+  };
+  const stile = 0.07;
+  const kick = 0.35;
+  const half = door.width / 2;
+  bar(materials.frame, stile, door.height, 0.08, -half + stile / 2, door.height / 2);
+  bar(materials.frame, stile, door.height, 0.08, half - stile / 2, door.height / 2);
+  bar(materials.frame, 0.06, door.height, 0.08, 0, door.height / 2);
+  bar(materials.frame, door.width, stile, 0.08, 0, door.height - stile / 2);
+  bar(materials.frame, door.width, kick, 0.08, 0, kick / 2);
+  bar(materials.frame, door.width, 0.05, 0.08, 0, 1.15);
+
+  const paneWidth = half - stile - 0.03;
+  const paneHeight = door.height - kick - stile;
+  for (const side of [-1, 1]) {
+    const geometry = new THREE.PlaneGeometry(paneWidth, paneHeight);
+    geometries.push(geometry);
+    const pane = new THREE.Mesh(geometry, materials.glass);
+    pane.position.set(side * (0.03 + paneWidth / 2), kick + paneHeight / 2, 0);
+    pane.renderOrder = 5;
+    anchor.add(pane);
+    bar(materials.brass, 0.03, 0.4, 0.03, side * 0.14, 1.05, 0.06);
+  }
+  return { anchor, geometries };
 }

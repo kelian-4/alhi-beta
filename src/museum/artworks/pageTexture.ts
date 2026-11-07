@@ -38,16 +38,19 @@ export function createPageTexture(artwork: Artwork, maxAnisotropy: number): THRE
     ctx.font = fontOf(kind, size);
     return ctx.measureText(text).width;
   };
-  const page = layoutPage({ author: texts.author, title: texts.title, paragraphs }, { width: PAGE_WIDTH, height, margin: MARGIN }, measure);
+  const page = layoutPage({ author: texts.author, title: texts.title, paragraphs }, { width: PAGE_WIDTH, height, margin: MARGIN, center: artwork.page?.center, columns: artwork.page?.columns }, measure);
+
+  if (!page.fits) console.warn(`Le texte de "${artwork.id}" ne tient pas sur la page : certaines lignes sont hors du cadre`);
 
   ctx.strokeStyle = '#c29a4c';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(MARGIN, page.ruleY);
-  ctx.lineTo(MARGIN + 220, page.ruleY);
+  const ruleStart = page.center ? PAGE_WIDTH / 2 - 110 : MARGIN;
+  ctx.moveTo(ruleStart, page.ruleY);
+  ctx.lineTo(ruleStart + 220, page.ruleY);
   ctx.stroke();
 
-  ctx.textAlign = 'left';
+  ctx.textAlign = page.center ? 'center' : 'left';
   ctx.textBaseline = 'alphabetic';
   for (const line of page.lines) {
     ctx.font = fontOf(line.kind, line.size);

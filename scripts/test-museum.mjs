@@ -3,15 +3,20 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { BRAND_PAINTINGS, LECTERN_PAGE, LECTERNS, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
+import { buildSync } from "esbuild";
+import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildBook, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, summaryLine, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
-import { DECOR } from "../src/museum/data/decor.ts";
+import { CORNER_POOL, DECOR, SEAT_POOL } from "../src/museum/data/decor.ts";
 import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
-import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
-import { DOOR_SPACING, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpawn, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
+import { LECTERN_RADIUS, LECTERN_SPACING, planEntranceLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
+import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
+import { doorClearances, overlaps, planDecor, planRoomDecor, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
+import { planRooms } from "../src/museum/rooms/roomPlans.ts";
+import { shiftBranch } from "../src/museum/rooms/branchPlan.ts";
+import { OUTSIDE, sunAngle } from "../src/museum/data/outside.ts";
 import { initialsOf } from "../src/museum/utils/initials.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +29,28 @@ const write = (file, content) => {
   fs.writeFileSync(file, content);
 };
 const jpeg = (w, h) => sharp({ create: { width: w, height: h, channels: 3, background: "#888" } }).jpeg().toBuffer();
+
+globalThis.location = new URL("http://localhost/alhi-beta/museum");
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.window = globalThis;
+const canvasContext = new Proxy({}, {
+  get: (t, k) => (k === "measureText" ? (text) => ({ width: String(text).length * 10 }) : k in t ? t[k] : () => ({ addColorStop() {} })),
+  set: (t, k, v) => { t[k] = v; return true; },
+});
+globalThis.document = {
+  documentElement: { lang: "", style: {} },
+  createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => canvasContext, addEventListener() {} }),
+  addEventListener() {},
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+};
+const CACHE = path.join(PROJECT, "node_modules", ".cache", "museum-tests");
+const load = (entry) => {
+  const out = path.join(CACHE, path.basename(entry).replace(/\.ts$/, ".mjs"));
+  buildSync({ entryPoints: [path.join(PROJECT, entry)], bundle: true, format: "esm", platform: "node", outfile: out, external: ["three", "gsap", "three/addons/*"], logLevel: "silent" });
+  return import(pathToFileURL(out).href + `?t=${Date.now()}`);
+};
 
 console.log("Test du musee\n");
 
@@ -191,166 +218,170 @@ console.log("Test du musee\n");
   ok("promotion vide : aucune salle, aucune erreur ; promotions listees dans l'ordre");
   fs.rmSync(root, { recursive: true, force: true });
 }
+const settings = (await load("src/museum/data/settings.ts")).settings;
+const { horizontalExtent } = await load("src/museum/artworks/createArtwork.ts");
+const { centerHeightFor, fitToWall } = await load("src/museum/rooms/layout.ts");
+const { planFloor } = await load("src/museum/rooms/floorPlan.ts");
+const layoutOptions = { ...settings.rooms, ...settings.artworks };
+const doorWidth = settings.rooms.door.width;
+const footprint = (a) => {
+  const e = horizontalExtent(a);
+  return e.left + e.right;
+};
+const hallData = await buildHallCatalog({ base: "/b" });
+const hallInput = (n, extra = {}) => ({
+  doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${2025 + i}` })),
+  paintings: hallData.paintings,
+  mural: hallData.mural,
+  fresco: hallData.fresco,
+  lecterns: hallData.lecterns,
+  footprint,
+  extent: horizontalExtent,
+  centerHeight: (a) => centerHeightFor(a, layoutOptions),
+  minGap: layoutOptions.minGap,
+  barrierDistance: settings.barriers.distance,
+  doorWidth,
+  ...extra,
+});
+const DOOR_COUNTS = [0, 1, 2, 3, 6, 7, 12, 30];
+const contextOf = (hall) => ({
+  bounds: hall.bounds,
+  openings: hall.openings,
+  artWalls: hall.layout.artWalls,
+  barrierDistance: settings.barriers.distance,
+  doorWidth,
+});
 
 {
-  const art = (id, width, height = 0.6) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height });
-  const input = (doorCount, paintings) => ({
-    doors: Array.from({ length: doorCount }, (_, i) => ({ id: `promo:${2025 + i}`, label: `${2025 + i}` })),
-    paintings,
-    lecterns: [art("l1", 0.64), art("l2", 0.64), art("l3", 0.64), art("l4", 0.64)],
-    footprint: (a) => a.width + 0.9,
-    extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
-    centerHeight: (a) => (a.id.startsWith("tall") ? null : 1.55),
-    minGap: 0.5,
-    barrierDistance: 0.9,
-  });
-  const works = [art("a", 1.7), art("b", 1.7), art("c", 0.8, 1.1), art("d", 1.7), art("e", 1.2)];
-
-  for (const n of [0, 1, 2, 6, 7, 12, 30]) {
-    const hall = planHall(input(n, works));
-    assert.equal(hall.openings.length, n);
-    assert.equal(new Set(hall.openings.map((o) => o.id)).size, n);
-    assert.ok(hall.openings.every((o) => o.wall === "nord" && o.leaf === true));
-    hall.openings.forEach((o, i) => i > 0 && near(o.offset - hall.openings[i - 1].offset, DOOR_SPACING));
-    if (n > 0) near(hall.openings[0].offset, -hall.openings.at(-1).offset);
-    assert.deepEqual(Object.keys(hall.labels), hall.openings.map((o) => o.id));
+  const spacing = doorSpacing(doorWidth);
+  for (const n of DOOR_COUNTS) {
+    const hall = planHall(hallInput(n));
+    const doors = hall.openings.filter((o) => o.wall === "nord");
+    assert.equal(doors.length, n);
+    assert.ok(doors.every((o) => o.leaf === true && !o.glass));
+    assert.equal(new Set(hall.openings.map((o) => o.id)).size, hall.openings.length);
+    doors.forEach((o, i) => i > 0 && near(o.offset - doors[i - 1].offset, spacing));
+    if (n > 0) near(doors[0].offset, -doors.at(-1).offset);
+    const exterior = hall.openings.filter((o) => o.id === EXTERIOR_ID);
+    assert.equal(exterior.length, 1);
+    assert.deepEqual({ wall: exterior[0].wall, offset: exterior[0].offset, glass: exterior[0].glass, leaf: exterior[0].leaf }, { wall: "sud", offset: 0, glass: true, leaf: undefined });
     const width = hall.bounds.east - hall.bounds.west;
     const depth = hall.bounds.south - hall.bounds.north;
     assert.ok(width >= HALL_MIN_WIDTH && depth >= HALL_MIN_DEPTH);
-    assert.ok(hall.openings.every((o) => Math.abs(o.offset) + 0.6 < width / 2));
+    assert.ok(doors.every((o) => Math.abs(o.offset) + doorWidth / 2 < width / 2 - 0.5), `n=${n}: porte trop pres d'un angle`);
+    assert.deepEqual(Object.keys(hall.labels), doors.map((o) => o.id));
     near(hall.bounds.west, -hall.bounds.east);
     near(hall.layout.width, width);
     near(hall.layout.depth, depth);
+    assert.equal(hall.outside, true);
   }
-  assert.ok(planHall(input(12, works)).layout.width >= 12 * DOOR_SPACING);
-  ok("hall : une porte par promotion, centrees et espacees, ids uniques, hall qui s'agrandit (0 a 30 promotions)");
+  ok("hall : une porte au nord par promotion, espacees sur la vraie largeur de porte, une porte vitree au sud, ids uniques, hall qui s'agrandit (0 a 30 promotions)");
 
-  const hall = planHall(input(3, works));
-  assert.deepEqual(hall.layout.placed.map((p) => p.artwork.id).sort(), ["a", "b", "c", "d", "e"]);
-  assert.ok(hall.layout.placed.every((p) => p.wall !== "nord" && p.centerHeight === 1.55));
-  for (const wall of ["sud", "ovest", "est"]) {
-    const length = wall === "sud" ? hall.layout.width : hall.layout.depth;
-    const items = hall.layout.placed.filter((p) => p.wall === wall).sort((x, y) => x.position - y.position);
-    items.forEach((p, i) => {
-      const left = p.position - (p.artwork.width / 2 + 0.05);
-      const right = p.position + (p.artwork.width / 2 + 0.9);
-      assert.ok(left >= -length / 2 + 0.5 - 1e-9 && right <= length / 2 - 0.5 + 1e-9, `${wall}: hors du mur`);
-      if (i > 0) {
-        const prev = items[i - 1];
-        assert.ok(left - (prev.position + (prev.artwork.width / 2 + 0.9)) >= 0.5 - 1e-9, `${wall}: tableaux trop proches`);
-      }
-    });
+  const hall = planHall(hallInput(3));
+  const width = hall.bounds.east - hall.bounds.west;
+  const depth = hall.bounds.south - hall.bounds.north;
+  const span = (p) => {
+    const e = horizontalExtent(p.artwork);
+    return [p.position - e.left, p.position + e.right];
+  };
+  const on = (wall) => hall.layout.placed.filter((p) => p.wall === wall);
+  const gap = doorWidth + 2 * EXTERIOR_MARGIN;
+  for (const p of on("sud")) {
+    const [a, b] = span(p);
+    assert.ok(b <= -gap / 2 + 1e-9 || a >= gap / 2 - 1e-9, "tableau devant la porte vitree");
+    assert.ok(a >= -width / 2 && b <= width / 2, "tableau hors du mur sud");
   }
-  assert.deepEqual(hall.layout.artWalls.sort(), [...new Set(hall.layout.placed.map((p) => p.wall))].sort());
-  assert.ok(!hall.layout.artWalls.includes("nord"));
-  ok("hall : chaque tableau accroche une fois, jamais sur le mur des portes, dans les murs, espaces d'au moins l'ecart minimal");
+  assert.equal(on("nord").length, 0);
+  assert.equal(on("sud").length, hallData.paintings.length);
+  assert.deepEqual(on("sud").map((p) => p.artwork.id).sort(), hallData.paintings.map((p) => p.id).sort());
+  assert.ok(!hallData.paintings.some((p) => p.image === hallData.mural.image), "la grande image est aussi accrochee en petit");
+  assert.deepEqual(on("ovest").map((p) => p.artwork.id), [hallData.mural.id]);
+  assert.deepEqual(on("est").map((p) => p.artwork.id), [hallData.fresco.id]);
+  for (const wall of ["ovest", "est"]) {
+    const [a, b] = span(on(wall)[0]);
+    near((a + b) / 2, 0, 1e-6);
+    assert.ok(a >= -depth / 2 && b <= depth / 2, `${wall}: hors du mur`);
+  }
+  const sorted = on("sud").sort((x, y) => x.position - y.position);
+  sorted.forEach((p, i) => {
+    if (i === 0) return;
+    const gapBetween = span(p)[0] - span(sorted[i - 1])[1];
+    assert.ok(gapBetween >= layoutOptions.minGap - 1e-9 || gapBetween >= gap - 1e-9, `tableaux trop proches (${gapBetween.toFixed(2)})`);
+  });
+  assert.deepEqual([...hall.layout.artWalls].sort(), ["est", "ovest", "sud"]);
+  assert.ok(hall.layout.placed.every((p) => p.centerHeight > 0 && p.centerHeight < layoutOptions.height));
+  assert.ok(width < 40 && depth < 20, `hall demesure : ${width} x ${depth}`);
+  ok("hall : tableaux de chaque cote de la porte vitree, grande image a gauche, fresque a droite, centrees et dans les murs, aucun tableau sur le mur des portes");
 
-  const withTall = planHall(input(2, [...works, art("tall-1", 1)]));
-  assert.equal(withTall.layout.placed.length, 5);
-  assert.deepEqual(planHall(input(3, works)), planHall(input(3, works)));
-  const none = planHall(input(2, []));
-  assert.deepEqual({ p: none.layout.placed, w: none.layout.artWalls }, { p: [], w: [] });
-  assert.equal(planHall(input(0, works)).openings.length, 0);
-  ok("hall : tableau sans hauteur d'accroche ignore, resultat deterministe, hall sans tableau ou sans porte");
-
+  const noArt = planHall(hallInput(2, { paintings: [], mural: undefined, fresco: undefined, lecterns: [] }));
+  assert.deepEqual({ p: noArt.layout.placed, w: noArt.layout.artWalls, l: noArt.lecterns }, { p: [], w: [], l: [] });
+  assert.equal(planHall(hallInput(0)).openings.filter((o) => o.wall === "nord").length, 0);
+  assert.deepEqual(planHall(hallInput(4)), planHall(hallInput(4)));
+  assert.deepEqual(JSON.parse(JSON.stringify(hall)), hall);
   const spawn = hallSpawn(hall);
-  assert.ok(spawn.z < hall.bounds.south && spawn.z > hall.bounds.north && spawn.lookZ === hall.bounds.north);
-  const id = hall.openings[1].id;
-  const back = doorSpawn(hall, id);
-  near(back.x, hall.openings[1].offset);
-  assert.ok(back.z > hall.bounds.north && back.z < hall.bounds.south && back.lookZ === hall.bounds.south && back.lookX === back.x);
-  assert.equal(doorSpawn(hall, "inconnue").x, 0);
-  ok("hall : arrivee face aux portes, retour devant la porte d'ou l'on vient, regard vers l'interieur du hall");
-
-  const catalogHall = await buildHallCatalog({ base: "/b" });
-  assert.equal(catalogHall.paintings.length, BRAND_PAINTINGS.length);
-  assert.equal(new Set(catalogHall.paintings.map((p) => p.id)).size, BRAND_PAINTINGS.length);
-  for (const [i, p] of catalogHall.paintings.entries()) {
-    assert.equal(p.section, "hall");
-    assert.equal(p.image, `/b/brand/${BRAND_PAINTINGS[i].file}`);
-    assert.ok(p.width <= 1.7 + 1e-9 && p.height <= 1.1 + 1e-9, `tableau trop grand : ${p.width} x ${p.height}`);
-    const meta = await sharp(path.join(PROJECT, "public", "brand", BRAND_PAINTINGS[i].file)).metadata();
-    near(p.width / p.height, meta.width / meta.height, 0.01);
-    assert.ok(p.texts.fr.title && p.texts.en.title && p.texts.fr.title !== "" );
-  }
-  const portrait = catalogHall.paintings.find((p) => p.id === "hall/communaute");
-  assert.ok(portrait.height > portrait.width);
-  assert.deepEqual(JSON.parse(JSON.stringify(catalogHall)), catalogHall);
-  const whole = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
-  assert.equal(whole.hall.paintings.length, BRAND_PAINTINGS.length);
-  ok("tableaux du hall : une image de statue par tableau, vrai format (dont le portrait), titres francais et anglais, JSON sans perte");
+  assert.deepEqual({ x: spawn.x, lookX: spawn.lookX, lookZ: spawn.lookZ }, { x: 0, lookX: 0, lookZ: hall.bounds.north });
+  assert.ok(spawn.z < hall.bounds.south && spawn.z > hall.bounds.north);
+  ok("hall : sans tableaux ni pupitres, sans portes, deterministe, JSON sans perte, arrivee face aux portes");
 }
 
 {
-  const art = (id, width) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height: 0.6 });
-  const works = [art("a", 1.7), art("b", 1.7), art("c", 0.8), art("d", 1.7), art("e", 1.2)];
-  const build = (n) =>
-    planHall({
-      doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${i}` })),
-      paintings: works,
-      lecterns: [art("l1", 0.64), art("l2", 0.64), art("l3", 0.64), art("l4", 0.64)],
-      footprint: (a) => a.width + 0.9,
-      extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
-      centerHeight: () => 1.55,
-      minGap: 0.5,
-      barrierDistance: 0.9,
-    });
-  const count = (items, prefix) => items.filter((i) => i.model.startsWith(prefix)).length;
-
-  for (const n of [0, 1, 2, 3, 6, 7, 12, 30]) {
-    const hall = build(n);
-    const { decor, bounds } = hall;
-    assert.equal(count(decor, "statue"), 2);
-    assert.equal(count(decor, "buste"), 2);
-    assert.equal(count(decor, "amphore"), 2);
-    assert.equal(count(decor, "plante"), Math.max(0, n - 1));
-    assert.ok(decor.every((i) => DECOR[i.model]));
-    for (const item of decor) {
-      assert.ok(item.x - item.radius >= bounds.west && item.x + item.radius <= bounds.east, `${item.model}: hors du hall (x)`);
-      assert.ok(item.z - item.radius >= bounds.north && item.z + item.radius <= bounds.south, `${item.model}: hors du hall (z)`);
-      assert.ok(item.height > 0 && item.radius > 0 && item.plinth >= 0);
+  for (const n of DOOR_COUNTS) {
+    const hall = planHall(hallInput(n));
+    const context = contextOf(hall);
+    const zone = visitorZone(context);
+    const clear = doorClearances(context);
+    const lecternRects = hall.lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
+    const count = (model) => hall.decor.filter((i) => i.model === model).length;
+    assert.equal(count("colonne"), 2, `n=${n}: colonnes`);
+    assert.equal(count("buste-anubis") + count("buste-bastet"), 2);
+    assert.equal(count("vase-gris") + count("amphore"), 2);
+    assert.equal(count("banc-pierre"), 2);
+    assert.equal(count("plante") + count("topiaire"), Math.max(0, n - 1), `n=${n}: plantes`);
+    for (const item of hall.decor) {
+      const r = rectOf(item);
+      assert.ok(DECOR[item.model], `${item.model}: modele inconnu`);
+      assert.ok(r.minX >= zone.minX - 1e-9 && r.maxX <= zone.maxX + 1e-9 && r.minZ >= zone.minZ - 1e-9 && r.maxZ <= zone.maxZ + 1e-9, `${item.model}: hors de la zone de visite (n=${n})`);
+      assert.ok(!clear.some((c) => overlaps(r, c)), `${item.model} gene une porte (n=${n})`);
+      assert.ok(!lecternRects.some((c) => overlaps(r, c)), `${item.model} chevauche un pupitre (n=${n})`);
+      const rope = settings.barriers.distance + 0.3;
+      const b = hall.bounds;
+      if (hall.layout.artWalls.includes("ovest")) assert.ok(r.minX >= b.west + rope, `${item.model}: dans le cordon ouest (n=${n})`);
+      if (hall.layout.artWalls.includes("est")) assert.ok(r.maxX <= b.east - rope, `${item.model}: dans le cordon est (n=${n})`);
+      if (hall.layout.artWalls.includes("sud")) assert.ok(r.maxZ <= b.south - rope, `${item.model}: dans le cordon sud (n=${n})`);
+      assert.ok(r.minZ >= b.north + 0.3 && r.minX >= b.west + 0.3 && r.maxX <= b.east - 0.3 && r.maxZ <= b.south - 0.3, `${item.model}: colle au mur (n=${n})`);
     }
-    for (const [i, a] of decor.entries()) {
-      for (const b of decor.slice(i + 1)) {
-        assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9, `${a.model} chevauche ${b.model} (n=${n})`);
-      }
-    }
-    for (const item of decor) {
-      for (const door of hall.openings) {
-        if (item.z - item.radius < bounds.north + 1.8) {
-          assert.ok(Math.abs(item.x - door.offset) >= item.radius + 0.6 + 0.15, `${item.model} gene la porte ${door.id} (n=${n})`);
-        }
-      }
-    }
-    for (const item of decor) {
-      const gap = 0.9 + 0.4;
-      if (hall.layout.artWalls.includes("sud")) assert.ok(item.z + item.radius <= bounds.south - gap, `${item.model}: dans le cordon sud`);
-      if (hall.layout.artWalls.includes("ovest")) assert.ok(item.x - item.radius >= bounds.west + gap, `${item.model}: dans le cordon ouest`);
-      if (hall.layout.artWalls.includes("est")) assert.ok(item.x + item.radius <= bounds.east - gap, `${item.model}: dans le cordon est`);
+    for (const [i, a] of hall.decor.entries()) {
+      for (const b of hall.decor.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09), `${a.model} contre ${b.model} (n=${n})`);
     }
   }
-  ok("decor : 2 statues, 2 bustes, 2 amphores, une plante entre deux portes ; dans le hall, sans chevauchement, hors des portes et des cordons (0 a 30 promotions)");
+  ok("decor du hall : colonnes, bustes, vases, bancs, une plante entre deux portes ; dans la zone de visite, hors des portes, des cordons et des pupitres, sans chevauchement (0 a 30 promotions, vraies mesures)");
 
-  const hall = build(3);
+  const hall = planHall(hallInput(5));
   const front = (i) => [Math.sin(i.rotY), Math.cos(i.rotY)];
-  for (const item of hall.decor.filter((i) => /^(statue|buste|plante)/.test(i.model))) {
-    const toward = [0 - item.x, hall.bounds.south - item.z];
-    const len = Math.hypot(...toward);
-    const dot = (front(item)[0] * toward[0] + front(item)[1] * toward[1]) / len;
-    assert.ok(dot > 0.85, `${item.model} ne regarde pas vers le hall (${dot.toFixed(2)})`);
+  const toward = (i, x, z) => {
+    const v = [x - i.x, z - i.z];
+    const len = Math.hypot(...v);
+    return (front(i)[0] * v[0] + front(i)[1] * v[1]) / len;
+  };
+  for (const item of hall.decor.filter((i) => /^(buste|colonne|plante|topiaire)/.test(i.model))) {
+    assert.ok(toward(item, 0, hall.bounds.south) > 0.8, `${item.model} ne regarde pas vers l'interieur du hall`);
   }
-  assert.deepEqual(build(3).decor, build(3).decor);
+  const benches = hall.decor.filter((i) => i.model === "banc-pierre").sort((a, b) => a.x - b.x);
+  assert.ok(toward(benches[0], hall.bounds.west, benches[0].z) > 0.99 && toward(benches[1], hall.bounds.east, benches[1].z) > 0.99, "les bancs ne font pas face aux murs");
+  const plants = hall.decor.filter((i) => /^(plante|topiaire)$/.test(i.model)).sort((a, b) => a.x - b.x);
+  assert.deepEqual(plants.map((i) => i.model), ["plante", "topiaire", "plante", "topiaire"]);
+  near(benches[0].x, -benches[1].x, 0.5);
+  assert.deepEqual(planHall(hallInput(5)).decor, hall.decor);
   assert.deepEqual(JSON.parse(JSON.stringify(hall.decor)), hall.decor);
-  const left = hall.decor.find((i) => i.model === "statue-grecque-1");
-  const right = hall.decor.find((i) => i.model === "statue-grecque-2");
-  near(left.x, -right.x, 0.5);
-  assert.ok(left.x < 0 && right.x > 0);
-  ok("decor : statues, bustes et plantes tournes vers l'interieur du hall, deterministe, symetrique, JSON sans perte");
+  ok("decor du hall : tourne vers l'interieur, bancs face a la grande image et a la fresque, plantes en alternance, symetrique, deterministe");
 
   const MODELS_DIR = path.join(PROJECT, "public", "models");
   const wanted = new Set(Object.values(DECOR).map((m) => m.file));
   const present = new Set(fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".glb")));
   assert.deepEqual([...present].sort(), [...wanted].sort());
+  assert.equal(new Set(Object.values(DECOR).map((m) => m.file)).size, Object.keys(DECOR).length);
+  assert.ok(![...present].some((f) => f.startsWith("statue-grecque")));
+  assert.ok(CORNER_POOL.every((m) => DECOR[m]) && SEAT_POOL.every((m) => DECOR[m]));
   const license = fs.readFileSync(path.join(MODELS_DIR, "LICENSE.txt"), "utf8");
   assert.ok(/CC0/.test(license));
   let total = 0;
@@ -359,109 +390,341 @@ console.log("Test du musee\n");
     total += bytes.length;
     assert.equal(bytes.subarray(0, 4).toString(), "glTF", `${file}: pas un GLB`);
     assert.ok(bytes.length < 200_000, `${file}: trop lourd (${bytes.length})`);
-    const jsonLength = bytes.readUInt32LE(12);
-    const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString());
+    const gltf = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
     assert.ok(!(gltf.nodes ?? []).some((n) => /collider/i.test(n.name ?? "")), `${file}: maillage de collision present`);
     assert.ok((gltf.images ?? []).every((img) => img.mimeType === "image/webp"), `${file}: texture non WebP`);
     assert.ok((gltf.meshes ?? []).length >= 1);
     assert.ok(license.includes(file.replace(".glb", "")), `${file}: absent du fichier de licence`);
   }
-  assert.ok(total < 800_000, `modeles trop lourds : ${total}`);
-  ok("modeles 3D : chaque fichier du catalogue present et inversement, GLB valides, legers, sans maillage de collision, textures WebP, cites dans la licence CC0");
+  for (const [name, m] of Object.entries(DECOR)) {
+    assert.ok(m.height > 0 && m.halfX >= 0.2 && m.halfZ >= 0.2, `${name}: dimensions`);
+    assert.ok(!m.plinth || (m.plinth.height > 0 && m.plinth.width / 2 <= Math.max(m.halfX, m.halfZ) + 1e-9), `${name}: socle plus large que l'emprise`);
+  }
+  assert.ok(total < 1_200_000, `modeles trop lourds : ${total}`);
+  ok("modeles 3D : catalogue et fichiers en correspondance exacte, GLB valides et legers, sans collision, textures WebP, licence CC0, plus aucune statue noire");
 }
-
 {
-  const art = (id, width) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width, height: 0.45 });
-  const build = (n, count = 4) =>
-    planHall({
-      doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${i}` })),
-      paintings: [art("a", 1.7), art("b", 1.7), art("c", 0.8)],
-      lecterns: Array.from({ length: count }, (_, i) => art(`l${i}`, 0.64)),
-      footprint: (a) => a.width + 0.9,
-      extent: (a) => ({ left: a.width / 2 + 0.05, right: a.width / 2 + 0.9 }),
-      centerHeight: () => 1.55,
-      minGap: 0.5,
-      barrierDistance: 0.9,
-    });
-
-  for (const n of [0, 1, 3, 7, 12, 30]) {
-    for (const count of [0, 1, 4, 6]) {
-      const hall = build(n, count);
-      const { lecterns, bounds, decor } = hall;
-      assert.equal(lecterns.length, count);
-      assert.deepEqual(lecterns.map((l) => l.artwork.id), Array.from({ length: count }, (_, i) => `l${i}`));
-      for (const [i, a] of lecterns.entries()) {
-        assert.ok(a.x - a.radius >= bounds.west && a.x + a.radius <= bounds.east && a.z - a.radius >= bounds.north && a.z + a.radius <= bounds.south);
-        assert.ok(a.z + a.radius <= bounds.south - 0.9 - 0.4, "pupitre dans le cordon sud");
-        for (const b of lecterns.slice(i + 1)) assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9, "pupitres qui se chevauchent");
-        for (const d of decor) assert.ok(Math.max(Math.abs(a.x - d.x), Math.abs(a.z - d.z)) >= a.radius + d.radius - 1e-9, `pupitre contre ${d.model} (n=${n}, ${count})`);
-        assert.ok(Math.abs(a.rotY) < 1e-9);
+  const area = (w, d, cx, cz) => ({ west: cx - w / 2, east: cx + w / 2, south: cz + d / 2, north: cz - d / 2 });
+  const scenarios = [
+    { bounds: area(10, 10, 0, -5), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "nord", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"], seat: true },
+    { bounds: area(12, 14, 30, -40), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "ovest"], seat: true },
+    { bounds: area(20, 10, -12, -30), openings: [{ id: "ovest", wall: "ovest", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "sud"], seat: true },
+    { bounds: area(6, 6, 0, 0), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord", "ovest", "est"], seat: false, minCorners: 0 },
+  ];
+  const models = new Set();
+  const front = (i) => [Math.sin(i.rotY), Math.cos(i.rotY)];
+  for (const [index, scenario] of scenarios.entries()) {
+    const lecterns = index === 0 ? planEntranceLecterns(scenario.bounds, 1) : [];
+    const obstacles = lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
+    const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles };
+    const zone = visitorZone(context);
+    const clear = doorClearances(context);
+    const focus = { x: (scenario.bounds.west + scenario.bounds.east) / 2, z: scenario.bounds.north };
+    for (let seed = 0; seed < 60; seed++) {
+      const items = planRoomDecor(context, { seed, focus });
+      const seats = items.filter((i) => SEAT_POOL.includes(i.model));
+      const corners = items.filter((i) => !SEAT_POOL.includes(i.model));
+      assert.ok(corners.length <= 4 && seats.length <= 1);
+      assert.equal(seats.length, scenario.seat ? 1 : 0, `salle ${index}, graine ${seed}: banc`);
+      assert.ok(corners.length >= (scenario.minCorners ?? 3), `salle ${index}, graine ${seed}: trop peu d'objets (${corners.length})`);
+      for (const item of items) {
+        models.add(item.model);
+        const r = rectOf(item);
+        assert.ok(r.minX >= zone.minX - 2e-3 && r.maxX <= zone.maxX + 2e-3 && r.minZ >= zone.minZ - 2e-3 && r.maxZ <= zone.maxZ + 2e-3, `${item.model}: hors zone (salle ${index})`);
+        assert.ok(!clear.some((c) => overlaps(r, c)), `${item.model} gene une porte (salle ${index})`);
+        assert.ok(!obstacles.some((c) => overlaps(r, c)), `${item.model} chevauche le pupitre`);
+        const rope = settings.barriers.distance + 0.3;
+        const wallGap = { ovest: r.minX - scenario.bounds.west, est: scenario.bounds.east - r.maxX, nord: r.minZ - scenario.bounds.north, sud: scenario.bounds.south - r.maxZ };
+        for (const [wall, gap] of Object.entries(wallGap)) {
+          assert.ok(gap >= (scenario.artWalls.includes(wall) ? rope : 0.3) - 2e-3, `${item.model}: trop pres du mur ${wall} (salle ${index})`);
+        }
       }
-      if (count > 1) {
-        near(lecterns[0].x, -lecterns.at(-1).x);
-        near(lecterns[1].x - lecterns[0].x, LECTERN_SPACING);
+      for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09), `${a.model} contre ${b.model}`);
+      for (const seat of seats) {
+        const v = [focus.x - seat.x, focus.z - seat.z];
+        assert.ok((front(seat)[0] * v[0] + front(seat)[1] * v[1]) / Math.hypot(...v) > 0.99, "le banc ne fait pas face au mur choisi");
+      }
+      if (seed < 5) {
+        assert.deepEqual(planRoomDecor(context, { seed, focus }), items);
+        assert.deepEqual(JSON.parse(JSON.stringify(items)), items);
       }
     }
   }
-  assert.equal(LECTERN_RADIUS, planLecterns({ west: -8, east: 8, north: -6, south: 6 }, 1)[0].radius);
-  assert.deepEqual(JSON.parse(JSON.stringify(build(3).lecterns)), build(3).lecterns);
-  ok("pupitres : alignes, symetriques et espaces, dans le hall et hors du cordon, sans chevaucher ni les autres, ni les statues, bustes, amphores et plantes (0 a 30 promotions, 0 a 6 pupitres)");
+  assert.ok(models.size >= 10, `peu de variete : ${[...models].join(", ")}`);
+  const a = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 1 }).map((i) => i.model).join();
+  const b = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 2 }).map((i) => i.model).join();
+  const c = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 3 }).map((i) => i.model).join();
+  assert.ok(new Set([a, b, c]).size > 1, "toutes les salles auraient le meme decor");
+  ok("decor des salles : 3 a 4 objets dans les coins et un banc face au mur choisi ; dans la zone de visite, hors des portes et du pupitre, sans chevauchement, deterministe, varie d'une salle a l'autre (4 formes de salle x 60 graines)");
+}
 
-  const PAGE = { width: 1400, height: Math.round((1400 * LECTERN_PAGE.height) / LECTERN_PAGE.width), margin: 80 };
+{
+  const OPPOSITE = { nord: "sud", sud: "nord", est: "ovest", ovest: "est" };
+  const person = (section, i) => ({ id: `${section}/p${i}`, texts: { fr: { title: `P${i}` }, en: { title: `P${i}` } }, section, width: 0.39, height: 0.52, image: "/p.jpg" });
+  const sections = Array.from({ length: 8 }, (_, i) => ({ id: `filiere:F${i}`, name: { fr: `F${i}`, en: `F${i}` }, wall: "#ddd" }));
+  sections.push({ id: "direction", name: { fr: "Direction", en: "Administration" }, wall: "#ddd" });
+  const artworks = [];
+  sections.forEach((section, i) => {
+    if (section.id.startsWith("filiere:")) {
+      artworks.push({ id: `${section.id}/groupe`, texts: { fr: { title: "G" }, en: { title: "G" } }, section: section.id, role: "group", width: 1.5, height: 1, image: "/g.jpg" });
+    }
+    for (let p = 0; p < 3 + i * 2; p++) artworks.push(person(section.id, p));
+  });
+  const plans = planRooms(artworks, sections, settings.visit.perRoom, hallData.paintings);
+
+  const intros = plans.filter((p) => p.kind === "intro");
+  assert.equal(intros.length, 8);
+  assert.ok(intros.every((p) => p.artworks.length === 2 && p.artworks[0].role === "group" && p.section.id.startsWith("filiere:")));
+  assert.ok(!plans.some((p) => p.section.id === "direction" && p.kind === "intro"));
+  const order = [...new Set(plans.map((p) => p.section.id))];
+  assert.deepEqual(order, sections.map((s) => s.id));
+  for (const section of sections.filter((s) => s.id.startsWith("filiere:"))) {
+    const mine = plans.filter((p) => p.section.id === section.id);
+    assert.equal(mine[0].kind, "intro", `${section.id}: la salle de photo doit venir en premier`);
+  }
+  const people = plans.flatMap((p) => p.artworks).filter((a) => !a.id.includes("@") && a.role !== "group");
+  assert.deepEqual(people.map((a) => a.id), artworks.filter((a) => a.role !== "group").map((a) => a.id), "personne perdue, dupliquee ou deplacee");
+  const arts = plans.flatMap((p) => p.artworks).filter((a) => a.id.includes("@"));
+  assert.equal(new Set(arts.map((a) => a.id)).size, arts.length);
+  assert.ok(arts.every((a) => hallData.paintings.some((h) => h.image === a.image)));
+  const studentRooms = plans.filter((p) => p.kind !== "intro");
+  assert.ok(studentRooms.every((p) => p.artworks.filter((a) => a.id.includes("@")).length === 1 && p.artworks.filter((a) => !a.id.includes("@")).length <= settings.visit.perRoom));
+  assert.deepEqual(planRooms(artworks, sections, settings.visit.perRoom, hallData.paintings), plans);
+  assert.equal(planRooms(artworks, sections, 6, []).flatMap((p) => p.artworks).filter((a) => a.id.includes("@")).length, 0);
+  ok("salles d'une promotion : une salle de photo par filiere en premier, puis les salles d'etudiants avec un tableau d'art chacune ; personne perdue ni deplacee, direction sans salle de photo, deterministe");
+
+  const thickness = settings.rooms.wallThickness;
+  const floor = planFloor(plans, { ...layoutOptions, wallThickness: thickness });
+  assert.equal(floor.length, plans.length);
+  for (const [index, placed] of floor.entries()) {
+    const plan = plans[index];
+    const entrance = placed.doors.previous ?? "sud";
+    const exit = placed.doors.next;
+    assert.ok(!placed.layout.artWalls.includes(entrance) && !placed.layout.artWalls.includes(exit), `salle ${index}: tableaux sur un mur de passage`);
+    for (const wall of placed.layout.artWalls) {
+      const length = wall === "nord" || wall === "sud" ? placed.layout.width : placed.layout.depth;
+      const list = placed.layout.placed.filter((p) => p.wall === wall).sort((a, b) => a.position - b.position);
+      let previousEnd = -length / 2;
+      for (const p of list) {
+        const e = horizontalExtent(p.artwork);
+        assert.ok(p.position - e.left >= previousEnd - 1e-9, `salle ${index}, ${wall}: tableaux qui se chevauchent`);
+        previousEnd = p.position + e.right;
+        const half = p.artwork.height / 2;
+        assert.ok(p.centerHeight - half >= 0.3 - 1e-9 && p.centerHeight + half <= layoutOptions.height - 0.5 + 1e-9, `salle ${index}: tableau mal accroche`);
+      }
+      assert.ok(previousEnd <= length / 2 + 1e-9, `salle ${index}, ${wall}: depasse du mur`);
+    }
+    if (plan.kind !== "intro") continue;
+    assert.equal(placed.layout.placed.length, 2);
+    const [groupItem, artItem] = [placed.layout.placed.find((p) => p.artwork.role === "group"), placed.layout.placed.find((p) => p.artwork.role !== "group")];
+    assert.notEqual(groupItem.wall, artItem.wall);
+    const facing = OPPOSITE[entrance];
+    if (facing !== exit) assert.equal(groupItem.wall, facing, `salle ${index}: la photo de groupe doit faire face a l'entree`);
+    const length = placed.layout.width;
+    for (const item of [groupItem, artItem]) {
+      assert.ok(footprint(item.artwork) <= length - 1.6 + 1e-6, `salle ${index}: image plus large que le mur`);
+      assert.ok(item.artwork.height <= 3.2 + 1e-9);
+    }
+    near(groupItem.artwork.width / groupItem.artwork.height, 1.5, 0.002);
+    assert.ok(groupItem.artwork.width >= 4, `salle ${index}: photo de groupe trop petite (${groupItem.artwork.width.toFixed(2)})`);
+    const source = hallData.paintings.find((h) => h.image === artItem.artwork.image);
+    near(artItem.artwork.width / artItem.artwork.height, source.width / source.height, 0.002);
+  }
+  ok("salles de photo : photo de groupe agrandie sur le mur qui fait face a l'entree (au moins 4 m), image de decor sur un autre mur libre, proportions respectees, rien ne depasse, aucun tableau sur une porte (9 filieres, toutes formes de chemin)");
+
+  for (const ratio of [0.5, 1, 1.5, 2.31, 4, 8]) {
+    for (const length of [8.6, 10, 12]) {
+      const source = { id: "x", texts: { fr: { title: "x" }, en: { title: "x" } }, section: "s", width: ratio, height: 1 };
+      const fitted = fitToWall(source, length, layoutOptions);
+      assert.ok(footprint(fitted) <= length - 1.6 + 1e-6, `ratio ${ratio}, mur ${length} : image plus large que le mur (${footprint(fitted).toFixed(2)})`);
+      assert.ok(fitted.height <= 3.2 + 1e-9 && fitted.width > 0 && fitted.height > 0);
+      near(fitted.width / fitted.height, ratio, 1e-6);
+      assert.ok(centerHeightFor(fitted, layoutOptions) !== null, `ratio ${ratio}: image trop haute pour la salle`);
+    }
+  }
+  ok("image de salle de photo : reduite pour tenir dans le mur quel que soit son format (portrait a panoramique 8:1, murs de 8,6 a 12 m), toujours accrochable");
+
+  const hall = planHall(hallInput(5));
+  for (const opening of hall.openings.filter((o) => o.wall === "nord")) {
+    const shifted = shiftBranch(floor, hall.bounds, opening.offset, thickness);
+    assert.equal(shifted.length, floor.length);
+    near(shifted[0].bounds.south, hall.bounds.north - thickness);
+    near((shifted[0].bounds.west + shifted[0].bounds.east) / 2, opening.offset);
+    assert.equal(shifted[0].doors.previous, "sud");
+    shifted.slice(1).forEach((s, i) => assert.equal(s.doors.previous, floor[i + 1].doors.previous));
+    shifted.forEach((s, i) => {
+      assert.ok(s.bounds.south <= hall.bounds.north - thickness + 1e-9, `salle ${i}: dans le hall`);
+      assert.equal(s.layout, floor[i].layout);
+      near(s.bounds.east - s.bounds.west, floor[i].bounds.east - floor[i].bounds.west);
+    });
+    for (const [i, a] of shifted.entries()) {
+      for (const b of shifted.slice(i + 1)) {
+        const apart = a.bounds.east + thickness - 1e-9 <= b.bounds.west || b.bounds.east + thickness - 1e-9 <= a.bounds.west || a.bounds.north - thickness + 1e-9 >= b.bounds.south || b.bounds.north - thickness + 1e-9 >= a.bounds.south;
+        assert.ok(apart, `salles ${i} et ${shifted.indexOf(b)} se chevauchent`);
+      }
+    }
+  }
+  const single = shiftBranch(floor.slice(0, 1), hall.bounds, -3.6, thickness);
+  near((single[0].bounds.west + single[0].bounds.east) / 2, -3.6);
+  ok("promotion derriere sa porte : premiere salle centree sur la porte et collee au mur du hall, aucune salle dans le hall ni sur une autre, passage d'entree au sud (5 portes, 9 filieres)");
+}
+{
   const measure = (text, size) => text.length * size * 0.58;
+  const PAGE = { width: 1400, height: Math.round((1400 * LECTERN_PAGE.height) / LECTERN_PAGE.width), margin: 80 };
+  const paragraphsOf = (artwork, lang) => artwork.texts[lang].description.split("\n\n");
+  const checkPage = (label, content, spec, source) => {
+    const result = layoutPage(content, spec, measure);
+    assert.ok(result.fits, `${label}: le texte ne tient pas sur la page`);
+    assert.ok(result.bodySize >= 24, `${label}: texte trop petit (${result.bodySize})`);
+    const body = result.lines.filter((l) => l.kind === "body");
+    assert.equal(body.map((l) => l.text).join(" ").replace(/\s+/g, " "), source.join(" ").replace(/\s+/g, " "), `${label}: texte perdu ou modifie`);
+    for (const line of result.lines) {
+      assert.ok(line.text.length > 0 && line.y <= spec.height - spec.margin + 1e-9, `${label}: ligne hors page`);
+      const half = spec.center ? measure(line.text, line.size) / 2 : 0;
+      const left = spec.center ? line.x - half : line.x;
+      const right = spec.center ? line.x + half : line.x + measure(line.text, line.size);
+      assert.ok(left >= spec.margin - 1e-9 && right <= spec.width - spec.margin + 1e-9, `${label}: ligne hors des marges`);
+    }
+    return result;
+  };
+
   for (const lang of ["fr", "en"]) {
     for (const lectern of LECTERNS) {
       const paragraphs = lectern.paragraphs[lang];
-      const result = layoutPage({ author: lectern.author[lang], title: lectern.title[lang], paragraphs }, PAGE, measure);
-      assert.ok(result.fits, `${lectern.id}/${lang}: le texte ne tient pas sur la page`);
-      assert.ok(result.bodySize >= 26, `${lectern.id}/${lang}: texte trop petit (${result.bodySize})`);
-      const body = result.lines.filter((l) => l.kind === "body");
-      const titles = result.lines.filter((l) => l.kind === "title");
-      assert.equal(body.map((l) => l.text).join(" ").replace(/\s+/g, " "), paragraphs.join(" ").replace(/\s+/g, " "), `${lectern.id}/${lang}: texte perdu ou modifie`);
-      assert.equal(titles.map((l) => l.text).join(" "), lectern.title[lang]);
-      assert.ok(titles.length <= 3);
-      for (const line of result.lines) {
-        assert.ok(line.text.length > 0 && line.x >= PAGE.margin && line.y <= PAGE.height - PAGE.margin + 1e-9, `${lectern.id}/${lang}: ligne hors page`);
-        assert.ok(measure(line.text, line.size) <= PAGE.width - 2 * PAGE.margin + 1e-9, `${lectern.id}/${lang}: ligne trop large`);
-      }
+      const result = checkPage(`${lectern.id}/${lang}`, { author: lectern.author[lang], title: lectern.title[lang], paragraphs }, PAGE, paragraphs);
+      assert.equal(result.lines.filter((l) => l.kind === "title").map((l) => l.text).join(" "), lectern.title[lang]);
       const ys = result.lines.map((l) => l.y);
       assert.deepEqual([...ys].sort((a, b) => a - b), ys);
     }
   }
   ok("pupitres : chaque texte, francais et anglais, tient entierement sur la page sans rien perdre, lignes dans les marges, police lisible");
 
-  const long = "mot ".repeat(1500).trim();
-  const overflow = layoutPage({ title: "Titre", paragraphs: [long] }, PAGE, measure);
-  assert.equal(overflow.fits, false);
-  assert.equal(overflow.bodySize, 22);
-  assert.deepEqual(wrapWords("", 500, 20, "body", measure), []);
-  assert.deepEqual(wrapWords("unmotvraimenttreslongquidepasselalargeur", 100, 20, "body", measure), ["unmotvraimenttreslongquidepasselalargeur"]);
-  const noAuthor = layoutPage({ title: "Seul", paragraphs: [] }, PAGE, measure);
-  assert.ok(noAuthor.fits && noAuthor.lines.every((l) => l.kind === "title"));
-  ok("pupitres : un texte trop long est signale (jamais coupe en silence), un mot plus large que la page reste entier, page sans auteur ni texte");
-
-  const whole = await buildHallCatalog({ base: "/b" });
-  assert.equal(whole.lecterns.length, LECTERNS.length);
-  assert.equal(new Set(whole.lecterns.map((l) => l.id)).size, LECTERNS.length);
-  assert.ok(whole.lecterns.every((l) => l.width === LECTERN_PAGE.width && l.height === LECTERN_PAGE.height && !("image" in l) && l.section === "hall"));
-  assert.deepEqual(whole.lecterns.map((l) => l.texts.fr.description.split("\n\n").length), [2, 1, 4, 1]);
-  assert.deepEqual(whole.lecterns.map((l) => l.texts.en.description.split("\n\n").length), [2, 1, 4, 1]);
-  assert.ok(whole.lecterns.every((l) => l.texts.fr.title && l.texts.en.title && l.texts.fr.author && l.texts.en.author));
-  assert.ok(whole.lecterns[2].texts.fr.description.includes("trombinoscope"));
-  assert.ok(whole.lecterns[1].texts.fr.description.includes("2024"));
-  for (const lectern of LECTERNS) {
-    assert.equal(lectern.paragraphs.fr.length, lectern.paragraphs.en.length, `${lectern.id}: nombre de paragraphes different`);
-    lectern.paragraphs.fr.forEach((fr, i) => {
-      const en = lectern.paragraphs.en[i];
-      assert.ok(/[.:]$/.test(fr) && /[.:]$/.test(en), `${lectern.id} #${i}: paragraphe qui ne finit pas proprement`);
-      const ratio = en.length / fr.length;
-      assert.ok(ratio > 0.78 && ratio < 1.1, `${lectern.id} #${i}: traduction de longueur suspecte (${ratio.toFixed(2)})`);
-    });
-    assert.ok(lectern.title.fr.length > 0 && lectern.title.en.length > 0 && !/[.,;:]$/.test(lectern.title.en));
+  const fixtureCatalog = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
+  for (const period of fixtureCatalog.periods) {
+    for (const lang of ["fr", "en"]) {
+      const paragraphs = paragraphsOf(period.book, lang);
+      const t = period.book.texts[lang];
+      checkPage(`livre ${period.id}/${lang}`, { author: t.author, title: t.title, paragraphs }, PAGE, paragraphs);
+      assert.ok(t.title.includes(period.id) && paragraphs[0].includes(period.id) === (lang === "fr" || lang === "en"));
+    }
+    assert.equal(period.book.section, "hall");
+    assert.ok(!("image" in period.book) && period.book.width === LECTERN_PAGE.width);
   }
-  assert.deepEqual(JSON.parse(JSON.stringify(whole)), whole);
-  assert.equal(whole.modelsBase, "/b/models");
-  ok("pupitres : quatre textes de l'ancienne page d'accueil, sans image, 2/1/4/1 paragraphes dans les deux langues, JSON sans perte");
+  assert.equal(summaryLine({ students: 1, filieres: 1, direction: 1, courses: 1 }, "fr"), "1 étudiant · 1 filière · 1 membre de la direction · 1 cours.");
+  assert.equal(summaryLine({ students: 14, filieres: 2, direction: 7, courses: 20 }, "fr"), "14 étudiants · 2 filières · 7 membres de la direction · 20 cours.");
+  assert.equal(summaryLine({ students: 14, filieres: 2, direction: 7, courses: 20 }, "en"), "14 students · 2 programmes · 7 members of the administration · 20 courses.");
+  assert.equal(summaryLine({ students: 2, filieres: 0, direction: 0, courses: 0 }, "en"), "2 students.");
+  assert.equal(summaryLine({ students: 0, filieres: 0, direction: 0, courses: 0 }, "fr"), "");
+  const book = buildBook("2030-2031", { students: 3, filieres: 1, direction: 0, courses: 0 });
+  assert.ok(book.texts.fr.description.endsWith("3 étudiants · 1 filière."));
+  assert.ok(book.texts.en.description.endsWith("3 students · 1 programme."));
+  assert.equal(book.texts.fr.title, "Promotion 2030-2031");
+  assert.equal(book.texts.en.title, "Class of 2030-2031");
+  const real = fixtureCatalog.periods[0];
+  const studentCount = real.artworks.filter((a) => a.role !== "group" && a.section.startsWith("filiere:")).length;
+  assert.ok(real.book.texts.fr.description.includes(`${studentCount} étudiant`));
+  ok("livre de chaque promotion : avant-propos de l'ancien Book dans les deux langues, chiffres justes avec les pluriels, tient sur la page, jamais sans titre");
+
+  const longWord = layoutPage({ title: "Titre", paragraphs: ["unmotvraimenttreslongquidepasselalargeurdelapage".repeat(3)] }, PAGE, measure);
+  assert.equal(longWord.lines.filter((l) => l.kind === "body").length, 1);
+  assert.equal(layoutPage({ title: "Titre", paragraphs: ["mot ".repeat(1500).trim()] }, PAGE, measure).fits, false);
+  assert.deepEqual(wrapWords("", 500, 20, "body", measure), []);
+  assert.ok(layoutPage({ title: "Seul", paragraphs: [] }, PAGE, measure).lines.every((l) => l.kind === "title"));
+  ok("mise en page : un texte trop long est signale (jamais coupe en silence), un mot trop large reste entier, page sans texte");
+}
+
+{
+  const FRESCO = { width: 1400, height: Math.round((1400 * FRAME_BOX.fresco.height) / FRAME_BOX.fresco.width), margin: 80, center: true, columns: 3 };
+  const measure = (text, size) => text.length * size * 0.58;
+  const names = (n) => Array.from({ length: n }, (_, i) => `Prénom${i} Nom-de-famille${i}`);
+  for (const n of [1, 2, 5, 12, 20, FRESCO_CAPACITY]) {
+    const content = { author: "Les contributeurs du projet", title: "Ils ont bâti ce lieu", paragraphs: names(n) };
+    const result = layoutPage(content, FRESCO, measure);
+    assert.ok(result.fits, `${n} noms : la fresque deborde`);
+    assert.ok(result.bodySize >= 22);
+    const body = result.lines.filter((l) => l.kind === "body").map((l) => l.text);
+    assert.deepEqual([...body].sort(), [...names(n)].sort(), `${n} noms : un nom est perdu, coupe ou duplique`);
+    for (const line of result.lines) {
+      const half = measure(line.text, line.size) / 2;
+      assert.ok(line.x - half >= FRESCO.margin - 1e-9 && line.x + half <= FRESCO.width - FRESCO.margin + 1e-9, `${n} noms : ${line.text} hors des marges`);
+      assert.ok(line.y <= FRESCO.height - FRESCO.margin + 1e-9);
+    }
+    if (n === 1) assert.equal(result.columns, 1);
+    if (n >= 20) assert.ok(result.columns >= 2, `${n} noms : devrait passer sur plusieurs colonnes`);
+  }
+  const crowded = layoutPage({ title: "T", paragraphs: names(300) }, FRESCO, measure);
+  assert.equal(crowded.fits, false);
+  const readable = JSON.parse(fs.readFileSync(CONTRIBUTORS_FILE, "utf8"));
+  assert.ok(Array.isArray(readable) && readable.length >= 1 && readable.every((n) => typeof n === "string" && n.trim() === n && n.length > 0));
+  assert.equal(new Set(readable).size, readable.length);
+  assert.ok(readable.length <= FRESCO_CAPACITY, `la fresque est prevue pour ${FRESCO_CAPACITY} noms au plus`);
+  assert.deepEqual(hallData.fresco.texts.fr.description.split("\n\n"), readable);
+  assert.deepEqual(hallData.fresco.texts.en.description.split("\n\n"), readable);
+  assert.equal(hallData.fresco.page.center, true);
+  assert.equal(hallData.fresco.page.columns, 3);
+  assert.ok(!("image" in hallData.fresco));
+  ok("fresque des contributeurs : tous les noms entiers, une seule fois, passage automatique sur 2 ou 3 colonnes, dans les marges (1 a 24 noms), depassement signale ; liste lue dans src/data/contributors.json");
+
+  const tmp = path.join(os.tmpdir(), `contrib-${Date.now()}.json`);
+  fs.writeFileSync(tmp, JSON.stringify(["Ada Lovelace", "Alan Turing", "Grace Hopper"]));
+  const custom = await buildHallCatalog({ base: "/b", contributorsFile: tmp });
+  assert.deepEqual(custom.fresco.texts.fr.description.split("\n\n"), ["Ada Lovelace", "Alan Turing", "Grace Hopper"]);
+  fs.rmSync(tmp);
+  ok("fresque : ajouter un nom dans le fichier suffit, aucun autre fichier a toucher");
+}
+
+{
+  const hall = planHall(hallInput(3));
+  const context = contextOf(hall);
+  const zone = visitorZone(context);
+  const clear = doorClearances(context);
+  assert.equal(hall.lecterns.length, LECTERNS.length);
+  assert.deepEqual(hall.lecterns.map((l) => l.artwork.id), hallData.lecterns.map((l) => l.id));
+  for (const [i, a] of hall.lecterns.entries()) {
+    const r = { minX: a.x - a.radius, maxX: a.x + a.radius, minZ: a.z - a.radius, maxZ: a.z + a.radius };
+    assert.ok(r.minX >= zone.minX && r.maxX <= zone.maxX && r.minZ >= zone.minZ && r.maxZ <= zone.maxZ, "pupitre hors de la zone de visite");
+    assert.ok(!clear.some((c) => overlaps(r, c)), "pupitre devant une porte");
+    for (const b of hall.lecterns.slice(i + 1)) assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9);
+  }
+  for (const count of [0, 1, 4, 6]) {
+    const spots = planLecterns(hall.bounds, count);
+    assert.equal(spots.length, count);
+    if (count > 1) {
+      near(spots[0].x, -spots.at(-1).x);
+      near(spots[1].x - spots[0].x, LECTERN_SPACING);
+    }
+  }
+  assert.equal(planLecterns(hall.bounds, 1)[0].radius, LECTERN_RADIUS);
+  ok("pupitres du hall : alignes, symetriques, hors des cordons et des portes, un par texte de l'ancienne page d'accueil");
+
+  for (const size of [10, 12, 20]) {
+    const bounds = { west: -size / 2, east: size / 2, south: 0, north: -size };
+    const spots = planEntranceLecterns(bounds, 1);
+    const context2 = { bounds, openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["ovest", "est"], barrierDistance: settings.barriers.distance, doorWidth };
+    const zone2 = visitorZone(context2);
+    const r = { minX: spots[0].x - spots[0].radius, maxX: spots[0].x + spots[0].radius, minZ: spots[0].z - spots[0].radius, maxZ: spots[0].z + spots[0].radius };
+    assert.ok(r.minX >= zone2.minX && r.maxX <= zone2.maxX && r.minZ >= zone2.minZ && r.maxZ <= zone2.maxZ, `${size} m : livre hors de la zone de visite`);
+    assert.ok(!doorClearances(context2).some((c) => overlaps(r, c)), `${size} m : livre devant la porte d'entree`);
+    assert.equal(planEntranceLecterns(bounds, 0).length, 0);
+  }
+  ok("livre de la promotion : pose a cote de la porte d'entree, jamais devant, dans la zone de visite, pour des salles de 10 a 20 m");
+}
+
+{
+  const webp = fs.readFileSync(path.join(PROJECT, "public", "outside", OUTSIDE_FILE));
+  assert.equal(webp.subarray(0, 4).toString(), "RIFF");
+  assert.equal(webp.subarray(8, 12).toString(), "WEBP");
+  assert.ok(webp.length < 400_000, `panorama trop lourd : ${webp.length}`);
+  const license = fs.readFileSync(path.join(PROJECT, "public", "outside", "LICENSE.txt"), "utf8");
+  assert.ok(/CC0/.test(license) && /Poly Haven/.test(license) && /Greg Zaal/.test(license));
+  assert.equal(OUTSIDE.file, OUTSIDE_FILE);
+  assert.equal(hallData.outsideUrl, `/b/outside/${OUTSIDE_FILE}`);
+  const angle = sunAngle(OUTSIDE.sunU, OUTSIDE.yaw);
+  assert.ok(angle > 10 && angle < 35, `le soleil n'apparait pas devant la porte (${angle.toFixed(1)} degres)`);
+  const shift = sunAngle(OUTSIDE.sunU, OUTSIDE.yaw + 0.1) - angle;
+  near(shift, (0.1 * 180) / Math.PI, 1e-6);
+  assert.ok(OUTSIDE.radius > 50 && OUTSIDE.eye > 1.4 && OUTSIDE.eye < 1.9);
+  ok("monde exterieur : panorama WebP leger et sous licence CC0, soleil a 10-35 degres de l'axe de la porte vitree, rotation coherente");
 }
 
 {

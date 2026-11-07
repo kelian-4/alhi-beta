@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -11,8 +12,13 @@ export const FRAME_BOX = {
   portrait: { width: 0.42, height: 0.52 },
   group: { width: 1.5, height: 1 },
   hall: { width: 1.7, height: 1.1 },
+  mural: { width: 5.2, height: 2.8 },
+  fresco: { width: 6.4, height: 3.4 },
 };
-const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2 };
+const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2, mural: 3 / 2, fresco: 5 / 2 };
+export const OUTSIDE_FILE = "prairie.webp";
+export const FRESCO_CAPACITY = 24;
+export const CONTRIBUTORS_FILE = path.join(PROJECT_ROOT, "src", "data", "contributors.json");
 
 export const LECTERN_PAGE = { width: 0.64, height: 0.45 };
 
@@ -191,6 +197,7 @@ export async function buildPeriodCatalog(period, { root = getDataRoot(), base = 
       id: `${period}/${section.id}/groupe`,
       texts: { fr: { title: GROUP_TITLE.fr, author: section.name.fr }, en: { title: GROUP_TITLE.en, author: section.name.en } },
       section: section.id,
+      role: "group",
       image: url(group.groupPhotoPath),
       ...groupSize,
     });
@@ -223,10 +230,63 @@ export async function buildPeriodCatalog(period, { root = getDataRoot(), base = 
     });
   }
 
-  return { id: period, label: period, sections, artworks };
+  const counts = {
+    students: artworks.filter((a) => a.role !== "group" && a.section.startsWith("filiere:")).length,
+    filieres: sections.filter((section) => section.id.startsWith("filiere:")).length,
+    direction: artworks.filter((a) => a.section === DIRECTION.id).length,
+    courses: data.courses.length,
+  };
+  return { id: period, label: period, sections, artworks, book: buildBook(period, counts) };
 }
 
-export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT_ROOT, "public", "brand") } = {}) {
+export function prefaceParagraphs(period, lang) {
+  if (lang === "en") {
+    return [
+      `This book gathers the students and members of the administration of the Africa Leadership Higher Institute who shared the ${period} academic year.`,
+      "Behind every name and every face, there is a journey, effort and dreams. These pages keep their trace, so that what they built together does not fade.",
+      "We wish them a fine road, and we hope that, wherever they go, they will keep being the pride and the beauty of the school.",
+    ];
+  }
+  return [
+    `Ce livre rassemble les étudiants et les membres de l'administration de l'Africa Leadership Higher Institute qui ont partagé l'année universitaire ${period}.`,
+    "Derrière chaque nom et chaque visage, il y a un parcours, des efforts et des rêves. Ces pages en gardent la trace, pour que ce qu'ils ont construit ensemble ne s'efface pas.",
+    "Nous leur souhaitons une belle route, et nous espérons qu'ils continueront, partout où ils iront, à faire la fierté et la beauté de l'école.",
+  ];
+}
+
+export function summaryLine(counts, lang) {
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const parts =
+    lang === "en"
+      ? [
+          counts.students > 0 && plural(counts.students, "student", "students"),
+          counts.filieres > 0 && plural(counts.filieres, "programme", "programmes"),
+          counts.direction > 0 && plural(counts.direction, "member of the administration", "members of the administration"),
+          counts.courses > 0 && plural(counts.courses, "course", "courses"),
+        ]
+      : [
+          counts.students > 0 && plural(counts.students, "étudiant", "étudiants"),
+          counts.filieres > 0 && plural(counts.filieres, "filière", "filières"),
+          counts.direction > 0 && plural(counts.direction, "membre de la direction", "membres de la direction"),
+          counts.courses > 0 && plural(counts.courses, "cours", "cours"),
+        ];
+  const shown = parts.filter(Boolean);
+  return shown.length > 0 ? `${shown.join(" · ")}.` : "";
+}
+
+export function buildBook(period, counts) {
+  const entry = (lang) => {
+    const paragraphs = [...prefaceParagraphs(period, lang), summaryLine(counts, lang)].filter(Boolean);
+    return {
+      title: lang === "en" ? `Class of ${period}` : `Promotion ${period}`,
+      author: lang === "en" ? "The class book" : "Le livre de la promotion",
+      description: paragraphs.join("\n\n"),
+    };
+  };
+  return { id: `${period}/livre`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", ...LECTERN_PAGE };
+}
+
+export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT_ROOT, "public", "brand"), contributorsFile = CONTRIBUTORS_FILE } = {}) {
   const paintings = [];
   for (const brand of BRAND_PAINTINGS) {
     const size = fitBox("hall", await imageSize(brandDir, brand.file));
@@ -251,11 +311,38 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
     });
     return { id: `hall/pupitre-${lectern.id}`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", ...LECTERN_PAGE };
   });
-  return { paintings, lecterns, modelsBase: `${base}/models` };
+  const names = JSON.parse(fs.readFileSync(contributorsFile, "utf8"));
+  if (names.length > FRESCO_CAPACITY) {
+    console.warn(`La fresque des contributeurs est prevue pour ${FRESCO_CAPACITY} noms au plus : ${names.length} dans ${path.relative(PROJECT_ROOT, contributorsFile)}, des noms risquent de ne pas tenir.`);
+  }
+  const pick = BRAND_PAINTINGS.findIndex((brand) => brand.file === "institution.webp");
+  const muralBrand = BRAND_PAINTINGS[pick >= 0 ? pick : 0];
+  const muralSource = paintings.find((p) => p.image.endsWith(muralBrand.file));
+  const muralSize = fitBox("mural", await imageSize(brandDir, muralBrand.file));
+  const mural = { ...muralSource, id: `${muralSource.id}@mural`, ...muralSize };
+  const rest = paintings.filter((p) => p !== muralSource);
+  const fresco = {
+    id: "hall/fresque-contributeurs",
+    texts: {
+      fr: { title: "Ils ont bâti ce lieu", author: "Les contributeurs du projet", description: names.join("\n\n") },
+      en: { title: "They built this place", author: "The project contributors", description: names.join("\n\n") },
+    },
+    section: "hall",
+    page: { center: true, columns: 3 },
+    ...fitBox("fresco", null),
+  };
+  return {
+    paintings: rest,
+    mural,
+    fresco,
+    lecterns,
+    modelsBase: `${base}/models`,
+    outsideUrl: `${base}/outside/${OUTSIDE_FILE}`,
+  };
 }
 
-export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir } = {}) {
+export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir, contributorsFile } = {}) {
   const periods = [];
   for (const period of loadPeriods(root)) periods.push(await buildPeriodCatalog(period, { root, base }));
-  return { periods, hall: await buildHallCatalog({ base, brandDir }) };
+  return { periods, hall: await buildHallCatalog({ base, brandDir, contributorsFile }) };
 }

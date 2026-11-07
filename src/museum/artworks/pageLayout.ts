@@ -12,6 +12,8 @@ export interface PageSpec {
   width: number;
   height: number;
   margin: number;
+  center?: boolean;
+  columns?: number;
 }
 
 export interface PageContent {
@@ -26,6 +28,8 @@ export interface PageResult {
   bodySize: number;
   fits: boolean;
   ruleY: number;
+  center: boolean;
+  columns: number;
 }
 
 export type Measure = (text: string, size: number, kind: PageKind) => number;
@@ -55,12 +59,13 @@ export function wrapWords(text: string, maxWidth: number, size: number, kind: Pa
 
 export function layoutPage(content: PageContent, page: PageSpec, measure: Measure): PageResult {
   const width = page.width - 2 * page.margin;
+  const lineX = page.center ? page.width / 2 : page.margin;
   const lines: PageLine[] = [];
   let y = page.margin;
 
   if (content.author) {
     y += AUTHOR_SIZE;
-    lines.push({ text: content.author.toUpperCase(), x: page.margin, y, size: AUTHOR_SIZE, kind: 'author' });
+    lines.push({ text: content.author.toUpperCase(), x: lineX, y, size: AUTHOR_SIZE, kind: 'author' });
     y += AUTHOR_SIZE * 0.7;
   }
 
@@ -76,33 +81,42 @@ export function layoutPage(content: PageContent, page: PageSpec, measure: Measur
   }
   for (const text of titleLines) {
     y += titleSize * 1.15;
-    lines.push({ text, x: page.margin, y, size: titleSize, kind: 'title' });
+    lines.push({ text, x: lineX, y, size: titleSize, kind: 'title' });
   }
   y += titleSize * 0.45;
   const ruleY = y;
   y += titleSize * 0.35;
 
   const limit = page.height - page.margin;
-  let best: PageLine[] = [];
-  let bestSize = BODY_SIZES[BODY_SIZES.length - 1];
-  let fits = false;
-  for (const size of BODY_SIZES) {
-    const body: PageLine[] = [];
-    let cursor = y;
-    for (const [index, paragraph] of content.paragraphs.entries()) {
-      if (index > 0) cursor += size * PARAGRAPH_GAP;
-      for (const text of wrapWords(paragraph, width, size, 'body', measure)) {
-        cursor += size * LINE_HEIGHT;
-        body.push({ text, x: page.margin, y: cursor, size, kind: 'body' });
-      }
-    }
-    best = body;
-    bestSize = size;
-    if (cursor <= limit) {
-      fits = true;
-      break;
+  const maxColumns = Math.max(1, page.columns ?? 1);
+  const gutter = 48;
+  let result: { lines: PageLine[]; size: number; fits: boolean; columns: number } | null = null;
+  for (let columns = 1; columns <= maxColumns && !result?.fits; columns++) {
+    const columnWidth = (width - (columns - 1) * gutter) / columns;
+    const groups: string[][] = Array.from({ length: columns }, () => []);
+    const per = Math.ceil(content.paragraphs.length / columns);
+    content.paragraphs.forEach((paragraph, index) => groups[Math.min(columns - 1, Math.floor(index / Math.max(per, 1)))].push(paragraph));
+    for (const size of BODY_SIZES) {
+      const body: PageLine[] = [];
+      let fitsAll = true;
+      groups.forEach((group, column) => {
+        const left = page.margin + column * (columnWidth + gutter);
+        const x = page.center ? left + columnWidth / 2 : left;
+        let cursor = y;
+        for (const [index, paragraph] of group.entries()) {
+          if (index > 0) cursor += size * PARAGRAPH_GAP;
+          for (const text of wrapWords(paragraph, columnWidth, size, 'body', measure)) {
+            cursor += size * LINE_HEIGHT;
+            body.push({ text, x, y: cursor, size, kind: 'body' });
+          }
+        }
+        if (cursor > limit) fitsAll = false;
+      });
+      result = { lines: body, size, fits: fitsAll, columns };
+      if (fitsAll) break;
     }
   }
-  lines.push(...best);
-  return { lines, titleSize, bodySize: bestSize, fits, ruleY };
+  const body = result ?? { lines: [], size: BODY_SIZES[BODY_SIZES.length - 1], fits: true, columns: 1 };
+  lines.push(...body.lines);
+  return { lines, titleSize, bodySize: body.size, fits: body.fits, ruleY, center: Boolean(page.center), columns: body.columns };
 }
