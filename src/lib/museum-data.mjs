@@ -236,7 +236,8 @@ export async function buildPeriodCatalog(period, { root = getDataRoot(), base = 
     direction: artworks.filter((a) => a.section === DIRECTION.id).length,
     courses: data.courses.length,
   };
-  return { id: period, label: period, sections, artworks, book: buildBook(period, counts) };
+  const preface = { fr: prefaceParagraphs(period, "fr"), en: prefaceParagraphs(period, "en") };
+  return { id: period, label: period, sections, artworks, book: buildBook(period, counts), preface, counts: { students: counts.students, filieres: counts.filieres } };
 }
 
 export function prefaceParagraphs(period, lang) {
@@ -283,7 +284,7 @@ export function buildBook(period, counts) {
       description: paragraphs.join("\n\n"),
     };
   };
-  return { id: `${period}/livre`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", ...LECTERN_PAGE };
+  return { id: `${period}/livre`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", role: "book", ...LECTERN_PAGE };
 }
 
 export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT_ROOT, "public", "brand"), contributorsFile = CONTRIBUTORS_FILE } = {}) {

@@ -1,32 +1,21 @@
 import * as THREE from 'three';
 import type { PlacedLectern } from '../rooms/hallPlan';
-import { CANVAS_OFFSET, createFrameGeometry, frameWidthFor, markShared, setArtworkTexture } from './createArtwork';
+import { CANVAS_OFFSET, createFrameGeometry, frameWidthFor, setArtworkTexture } from './createArtwork';
+import { createBookStand } from './createBookStand';
+import { LECTERN_COLLIDER_HEIGHT, lecternParts } from './lecternParts';
 import { createPageTexture } from './pageTexture';
 
 const SLOPE = THREE.MathUtils.degToRad(25);
-const BASE = { width: 0.5, depth: 0.4, height: 0.9 };
-const CAP = { width: 0.62, depth: 0.5, height: 0.06 };
 const BOARD_HEIGHT = 1.08;
 const BOARD_DEPTH = 0.04;
-const COLLIDER_HEIGHT = 1.3;
-
-let wood: THREE.Material | null = null;
-let baseGeometry: THREE.BufferGeometry | null = null;
-let capGeometry: THREE.BufferGeometry | null = null;
-
-function shared() {
-  wood ??= markShared(new THREE.MeshStandardMaterial({ color: 0x5a3b24, roughness: 0.6 }));
-  baseGeometry ??= markShared(new THREE.BoxGeometry(BASE.width, BASE.height, BASE.depth).translate(0, BASE.height / 2, 0));
-  capGeometry ??= markShared(new THREE.BoxGeometry(CAP.width, CAP.height, CAP.depth).translate(0, BASE.height + CAP.height / 2, 0));
-  return { wood, baseGeometry, capGeometry };
-}
 
 export function createLectern(
   placed: PlacedLectern,
   context: { frameMaterial: THREE.Material; maxAnisotropy: number },
 ): { root: THREE.Group; collider: THREE.Box3 } {
   const { artwork } = placed;
-  const parts = shared();
+  if (artwork.role === 'book') return createBookStand(placed);
+  const parts = lecternParts();
 
   const root = new THREE.Group();
   root.name = `lectern:${artwork.id}`;
@@ -63,7 +52,7 @@ export function createLectern(
   const { radius } = placed;
   const collider = new THREE.Box3(
     new THREE.Vector3(placed.x - radius, 0, placed.z - radius),
-    new THREE.Vector3(placed.x + radius, COLLIDER_HEIGHT, placed.z + radius),
+    new THREE.Vector3(placed.x + radius, LECTERN_COLLIDER_HEIGHT, placed.z + radius),
   );
   return { root, collider };
 }

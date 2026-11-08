@@ -5,10 +5,11 @@ buste-pierre, colonne, banc-pierre : projet CA World, Polygonal Mind
 banc-bois, monstera : projet Transit, Polygonal Mind
 canape, topiaire, lampadaire : projet Avatar Show, Polygonal Mind
 amphore, vase-gris, vase-vert, plante : projet Crystal Crossroads, Polygonal Mind
+livre : projet Avatar Show (Book), Polygonal Mind
 
 Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind
 Origine : https://github.com/PolygonalMind/initiative-opensource-release
 Licence : CC0 1.0 Universel (domaine public)
           https://creativecommons.org/publicdomain/zero/1.0/
 
-Modifications : retrait des maillages de collision, textures recompressees en WebP (384 px).
+Modifications : retrait des maillages de collision, textures recompressees en WebP (384 px ; 512 px pour le livre).

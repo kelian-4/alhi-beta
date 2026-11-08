@@ -3,7 +3,8 @@ import './style.css';
 import { horizontalExtent } from './artworks/createArtwork';
 import { isDecor } from './artworks/artworksData';
 import { prefetchImages } from './artworks/imageCache';
-import { artworkOf, pickArtworkPart } from './artworks/pickArtwork';
+import { BookOverlay } from './book/BookOverlay';
+import { artworkOf, pickArtworkPart, pickBook } from './artworks/pickArtwork';
 import { isNearArtwork } from './artworks/proximity';
 import { PlayerControls } from './controls/PlayerControls';
 import { readCatalog, type MuseumPeriod } from './data/catalog';
@@ -28,6 +29,7 @@ import { Toast } from './ui/Toast';
 import { ArtworkViewer } from './viewer/ArtworkViewer';
 
 const DOOR_REACH = 3.2;
+const BOOK_REACH = 3;
 const PROMO_PREFIX = 'promo:';
 const HALL_SECTION: Section = { id: 'hall', name: { fr: 'Hall', en: 'Hall' }, wall: '#d9d1be' };
 
@@ -76,6 +78,7 @@ const minimap = new Minimap(hud, () => openRoomMap());
 const toast = new Toast(container);
 
 let doorTarget: string | null = null;
+let bookTarget: MuseumPeriod | null = null;
 
 const rooms = new RoomManager({
   scene: museum.scene,
@@ -183,9 +186,22 @@ const isNear = (group: THREE.Object3D) => isNearArtwork(group, museum.camera.pos
 const card = new ArtworkCard(container, controls, { view: (group) => viewer.requestStart(group) });
 const viewer = new ArtworkViewer({ museum, controls, toast, parent: container, reach, options: settings.viewer });
 const roomMap = new RoomMap(container, controls);
+const bookOverlay = new BookOverlay(container, controls);
+
+function reachableBook(pointer: THREE.Vector2): MuseumPeriod | null {
+  const book = pickBook(pointer, museum.camera, rooms.artworksRoot);
+  if (!book || book.distance > BOOK_REACH) return null;
+  return catalog.periods.find((period) => period.id === book.period) ?? null;
+}
+
 controls.onTap = (pointer) => {
   const hit = pickArtworkPart(pointer, museum.camera, rooms.artworksRoot);
   if (hit) return viewer.requestStart(hit.group);
+  const book = reachableBook(pointer);
+  if (book) {
+    void bookOverlay.open(book);
+    return true;
+  }
   const door = pickDoor(pointer);
   return door !== null && door.distance <= DOOR_REACH ? openDoor(door.id) : false;
 };
@@ -200,18 +216,19 @@ museum.onUpdate((delta) => {
   const looked = hit?.group ?? null;
   const near = looked !== null && isNear(looked);
   const focused = viewer.group ?? (near ? looked : null);
-  const door = exploring && !near && !viewer.isActive ? pickDoor(SCREEN_CENTER) : null;
+  bookTarget = exploring && !near && !viewer.isActive ? reachableBook(SCREEN_CENTER) : null;
+  const door = exploring && !near && !viewer.isActive && !bookTarget ? pickDoor(SCREEN_CENTER) : null;
   doorTarget = door !== null && door.distance <= DOOR_REACH && !rooms.isLeafOpen(door.id) ? door.id : null;
   card.update(focused, exploring || (viewer.isActive && viewer.infoVisible), viewer.isActive);
   minimap.update(museum.camera, focused && artworkOf(focused).id, exploring);
   roomMap.update(museum.camera);
-  const target: AimTarget = near ? 'view-near' : doorTarget ? 'open-door' : 'none';
+  const target: AimTarget = near ? 'view-near' : bookTarget ? 'open-book' : doorTarget ? 'open-door' : 'none';
   aimHint.update(controls.isLocked && exploring, target);
 });
 
 function openRoomMap(): boolean {
   const room = rooms.current;
-  if (!room || !controls.enabled || viewer.isActive || roomMap.isOpen) return false;
+  if (!room || !controls.enabled || viewer.isActive || roomMap.isOpen || bookOverlay.isOpen) return false;
   roomMap.open(minimapRoom(room));
   return true;
 }
@@ -226,6 +243,9 @@ document.addEventListener('keydown', (event) => {
   if (viewer.group || !controls.enabled) return;
   if (card.current) {
     viewer.requestStart(card.current);
+    event.preventDefault();
+  } else if (bookTarget) {
+    void bookOverlay.open(bookTarget);
     event.preventDefault();
   } else if (doorTarget && openDoor(doorTarget)) {
     event.preventDefault();

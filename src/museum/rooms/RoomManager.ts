@@ -6,9 +6,10 @@ import { artworkOf } from '../artworks/pickArtwork';
 import { t } from '../i18n/strings';
 import type { BarrierConfig } from '../scene/Barriers';
 import gsap from 'gsap';
+import { mountBook } from '../artworks/createBookStand';
 import { createLectern } from '../artworks/createLectern';
 import { OUTSIDE } from '../data/outside';
-import { buildDecor } from '../scene/decor';
+import { buildDecor, loadModel } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
@@ -401,10 +402,18 @@ export class RoomManager {
       const { root, collider } = createLectern(placed, context);
       group.add(root);
       slot.lecternColliders.push(collider);
+      if (placed.artwork.role === 'book') void this.addBook(slot, root);
     }
     slot.lecterns = group;
     this.artworksRoot.add(group);
     this.colliders.push(...slot.lecternColliders);
+  }
+
+  private async addBook(slot: Slot, stand: THREE.Object3D): Promise<void> {
+    const generation = slot.generation;
+    const source = await loadModel(`${this.options.modelsBase}/livre.glb`, this.options.environment);
+    if (slot.generation !== generation || !slot.lecterns) return;
+    mountBook(stand, source);
   }
 
   private async addDecor(slot: Slot): Promise<void> {

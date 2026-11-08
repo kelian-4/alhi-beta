@@ -22,6 +22,15 @@ export function pickArtworkPart(pointer: THREE.Vector2, camera: THREE.Camera, ro
   return null;
 }
 
+export function pickBook(pointer: THREE.Vector2, camera: THREE.Camera, root: THREE.Object3D): { period: string; distance: number } | null {
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(pointer, camera);
+  const [hit] = raycaster.intersectObject(root, true);
+  let node: THREE.Object3D | null = hit?.object ?? null;
+  while (node && node.userData.bookPeriod === undefined) node = node.parent;
+  return hit && node ? { period: node.userData.bookPeriod as string, distance: hit.distance } : null;
+}
+
 export function pointerFromEvent(event: MouseEvent, element: HTMLElement): THREE.Vector2 {
   const rect = element.getBoundingClientRect();
   return new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);

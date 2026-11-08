@@ -1,6 +1,6 @@
 import { t } from '../i18n/strings';
 
-export type AimTarget = 'none' | 'view-near' | 'open-door';
+export type AimTarget = 'none' | 'view-near' | 'open-door' | 'open-book';
 
 export class AimHint {
   private readonly crosshair: HTMLElement;
@@ -22,6 +22,6 @@ export class AimHint {
     this.crosshair.hidden = !visible;
     this.crosshair.classList.toggle('crosshair--active', target !== 'none');
     this.label.hidden = !visible || target === 'none';
-    if (target !== 'none') this.label.textContent = target === 'open-door' ? t().door.open : t().aim.viewNear;
+    if (target !== 'none') this.label.textContent = target === 'open-door' ? t().door.open : target === 'open-book' ? t().book.open : t().aim.viewNear;
   }
 }

@@ -1,4 +1,5 @@
 import type { Artwork } from '../artworks/artworksData';
+import type { Language } from '../i18n/language';
 import type { Section } from './sections';
 
 export interface MuseumPeriod {
@@ -7,6 +8,8 @@ export interface MuseumPeriod {
   sections: Section[];
   artworks: Artwork[];
   book: Artwork;
+  preface: Record<Language, string[]>;
+  counts: { students: number; filieres: number };
 }
 
 export interface MuseumHall {

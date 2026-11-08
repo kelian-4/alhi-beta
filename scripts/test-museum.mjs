@@ -16,6 +16,8 @@ import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpaci
 import { doorClearances, overlaps, planDecor, planRoomDecor, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
 import { allocateArt, allocateCatalogArt, supplyFor } from "../src/museum/rooms/artAllocator.ts";
+import { buildBookModel, chunkPeople, nameSize, normalize, searchPeople, PEOPLE_PER_PAGE } from "../src/museum/book/bookModel.ts";
+import { bookHtml, escapeHtml, pageHtml } from "../src/museum/book/bookHtml.ts";
 import { shiftBranch } from "../src/museum/rooms/branchPlan.ts";
 import { OUTSIDE, sunAngle } from "../src/museum/data/outside.ts";
 import { initialsOf } from "../src/museum/utils/initials.ts";
@@ -379,7 +381,7 @@ const contextOf = (hall) => ({
   ok("decor du hall : tourne vers l'interieur, bancs face a la grande image et a la fresque, plantes en alternance, symetrique, deterministe");
 
   const MODELS_DIR = path.join(PROJECT, "public", "models");
-  const wanted = new Set(Object.values(DECOR).map((m) => m.file));
+  const wanted = new Set([...Object.values(DECOR).map((m) => m.file), "livre.glb"]);
   const present = new Set(fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".glb")));
   assert.deepEqual([...present].sort(), [...wanted].sort());
   assert.equal(new Set(Object.values(DECOR).map((m) => m.file)).size, Object.keys(DECOR).length);
@@ -873,6 +875,204 @@ const contextOf = (hall) => ({
   assert.ok(![hallData.mural, ...hallData.paintings].some((h) => artPool.some((a) => a.image === h.image)), "une image du hall est aussi dans le lot des salles");
   assert.equal(new Set([hallData.mural, ...hallData.paintings].map((h) => h.image)).size, hallData.paintings.length + 1, "le hall repete une image");
   ok("images a usage unique : 30 promotions et 120 images, aucune image deux fois, lot entierement distribue puis murs nus, promotions les plus anciennes servies d'abord, ajouter une promotion ne change pas les precedentes, lot vide sans image, deterministe, hall distinct des salles");
+}
+
+{
+  const labels = {
+    eyebrow: "Archive", institution: "Africa Leadership Higher Institute", promotion: "Promotion", runPromotion: (p) => `Promotion ${p}`,
+    preface: "Avant-propos", contents: "Sommaire", emptyPromotion: "Vide", programme: "Filiere",
+    students: (n) => `${n} ${n > 1 ? "etudiants" : "etudiant"}`, programmes: (n) => `${n} ${n > 1 ? "filieres" : "filiere"}`,
+    groupPhoto: (n) => `Groupe ${n}`,
+  };
+  const render = { period: "2031-2032", labels, logoUrl: "/b/logo.png" };
+  const work = (id, section, title, extra = {}) => ({ id, section, texts: { fr: { title, ...extra }, en: { title, ...extra } } });
+  const names = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix} ${String.fromCharCode(65 + (i % 26))}${i}`);
+  const source = (counts) => {
+    const sections = [
+      { id: "filiere:A", name: { fr: "Filiere A", en: "Programme A" } },
+      { id: "filiere:B", name: { fr: "Filiere B", en: "Programme B" } },
+      { id: "direction", name: { fr: "Direction", en: "Administration" } },
+    ];
+    const artworks = [];
+    const add = (section, list, withGroup, extra) => {
+      if (withGroup) artworks.push({ ...work(`${section}/g`, section, "Photo", {}), role: "group", image: `/g/${section}.png` });
+      list.forEach((name, i) => artworks.push({ ...work(`${section}/${i}`, section, name, extra(i)), ...(withGroup ? { image: `/p/${section}/${i}.jpg` } : {}) }));
+    };
+    add("filiere:A", names(counts[0], "Eleve A"), true, () => ({ description: "d" }));
+    add("filiere:B", names(counts[1], "Eleve B"), true, () => ({}));
+    add("direction", names(counts[2], "Cadre"), false, (i) => ({ author: `Poste ${i}` }));
+    return {
+      id: "2031-2032", sections, artworks,
+      preface: { fr: ["Ce livre 2031-2032.", "Deux.", "Trois."], en: ["This book 2031-2032.", "Two.", "Three."] },
+      counts: { students: counts[0] + counts[1], filieres: 2 },
+    };
+  };
+
+  for (const counts of [[13, 6, 7], [1, 1, 1], [6, 12, 0], [7, 5, 6], [0, 0, 0], [30, 2, 14]]) {
+    const model = buildBookModel(source(counts), "fr", "Avant-propos");
+    const { pages } = model;
+    const label = counts.join("/");
+    assert.equal(pages[0].type, "cover");
+    assert.equal(pages[1].type, "title");
+    assert.equal(pages[2].type, "toc");
+    assert.equal(pages[3].type, "preface");
+    assert.equal(pages.at(-1).type, "back");
+    assert.equal(pages.length % 2, 0, `${label} : nombre de pages impair (${pages.length})`);
+    pages.forEach((page, i) => assert.equal(page.folio, i));
+    const people = pages.filter((p) => p.type === "people");
+    assert.ok(people.every((p) => p.people.length >= 1 && p.people.length <= PEOPLE_PER_PAGE));
+    const seen = people.flatMap((p) => p.people.map((x) => x.key));
+    assert.equal(new Set(seen).size, seen.length, `${label} : une personne apparait deux fois`);
+    assert.equal(seen.length, counts[0] + counts[1] + counts[2], `${label} : une personne manque`);
+    for (const section of ["filiere:A", "filiere:B", "direction"]) {
+      const count = counts[["filiere:A", "filiere:B", "direction"].indexOf(section)];
+      const given = people.filter((p) => p.section === ({ "filiere:A": "Filiere A", "filiere:B": "Filiere B", direction: "Direction" })[section]);
+      assert.equal(given.flatMap((p) => p.people).length, count);
+      given.slice(0, -1).forEach((p) => assert.equal(p.people.length, PEOPLE_PER_PAGE, `${label} : page non pleine avant la derniere`));
+    }
+    const toc = pages[2].entries;
+    assert.equal(toc[0].page, 3);
+    for (const entry of toc.slice(1)) {
+      assert.equal(entry.page % 2, 1, `${label} : ${entry.label} ne commence pas sur une page de gauche`);
+      const page = pages[entry.page];
+      assert.ok(page.type === "group" || page.type === "people");
+      assert.equal(page.section, entry.label);
+    }
+    const sections = toc.slice(1).map((e) => e.label);
+    const expected = [counts[2] > 0 && "Direction", counts[0] > 0 && "Filiere A", counts[1] > 0 && "Filiere B"].filter(Boolean);
+    assert.deepEqual(sections, expected, `${label} : ordre du sommaire (direction d'abord)`);
+    pages.filter((p) => p.type === "group").forEach((p) => assert.ok(pages[p.folio + 1].type === "people" && pages[p.folio + 1].section === p.section));
+    pages.filter((p) => p.type === "people" && p.section === "Direction").forEach((p) => p.people.forEach((x) => assert.ok(x.photoUrl === null && x.sub.startsWith("Poste"))));
+    pages.filter((p) => p.type === "people" && p.section !== "Direction").forEach((p) => p.people.forEach((x) => assert.ok(x.photoUrl && x.sub === "")));
+    const html = bookHtml(model, render);
+    assert.equal(html.length, pages.length);
+    assert.ok(html.every((h) => h.startsWith("<div class=\"book-page")));
+    assert.equal(html.filter((h) => h.includes("data-density=\"hard\"")).length, 2);
+    for (const entry of model.search) {
+      const page = pages[entry.page];
+      assert.ok(page.type === "people" && page.people.some((x) => x.key === entry.key), `${label} : recherche pointe sur la mauvaise page`);
+    }
+  }
+  assert.equal(chunkPeople([1, 2, 3, 4, 5, 6, 7]).length, 2);
+  assert.equal(PEOPLE_PER_PAGE, 6);
+
+  const empty = buildBookModel(source([0, 0, 0]), "fr", "Avant-propos");
+  assert.equal(empty.pages.length, 6);
+  assert.ok(pageHtml(empty.pages[2], render).includes("book-empty"));
+  const full = buildBookModel(source([3, 0, 0]), "fr", "Avant-propos");
+  assert.ok(!pageHtml(full.pages[2], render).includes("book-empty"));
+  assert.ok(pageHtml(full.pages[1], render).includes("3 etudiants · 2 filieres"));
+  const en = buildBookModel(source([3, 0, 2]), "en", "Foreword");
+  assert.ok(en.pages[3].paragraphs[0].startsWith("This book"));
+  assert.equal(en.pages[2].entries[1].label, "Administration");
+  assert.ok(buildBookModel(source([3, 0, 2]), "fr", "Avant-propos").pages[3].paragraphs[0].startsWith("Ce livre"));
+
+  const long = "Marie-Anne Constance Bernadette Ouedraogo-Nkemelu de la Fontaine";
+  const withLong = { ...source([1, 0, 0]) };
+  withLong.artworks = withLong.artworks.map((w) => (w.id === "filiere:A/0" ? { ...w, texts: { fr: { title: long, description: "x".repeat(900) }, en: { title: long } } } : w));
+  const longHtml = bookHtml(buildBookModel(withLong, "fr", "Avant-propos"), render).join("");
+  assert.ok(longHtml.includes(`>${long}</p>`), "un nom long ne doit jamais etre coupe");
+  assert.ok(longHtml.includes("x".repeat(900)), "la description complete reste dans le HTML");
+  assert.ok(longHtml.includes("person-name is-xlong"));
+  const sizes = [1, 16, 17, 24, 25, 32, 33, 80].map((n) => nameSize("a".repeat(n)));
+  assert.deepEqual(sizes, ["normal", "normal", "medium", "medium", "long", "long", "xlong", "xlong"]);
+  const css = fs.readFileSync(path.join(PROJECT, "src", "museum", "style.css"), "utf8");
+  const rule = (selector) => css.split("}").find((block) => block.trim().startsWith(`#app .book-overlay ${selector} {`)) ?? "";
+  assert.ok(/line-clamp: 4/.test(rule(".person-name")) && /line-clamp: 4/.test(rule(".person-role")), "noms et postes : 4 lignes");
+  assert.ok(/line-clamp: 2/.test(rule(".person-text")), "description : 2 lignes");
+  assert.ok(!/text-overflow/.test(rule(".person-name")));
+
+  assert.equal(escapeHtml(`<b onclick="x">&'`), "&lt;b onclick=&quot;x&quot;&gt;&amp;&#39;");
+  const evil = { ...source([1, 0, 0]) };
+  evil.artworks = evil.artworks.map((w) => (w.id === "filiere:A/0" ? { ...w, id: 'k"><script>', texts: { fr: { title: "<img src=x onerror=alert(1)>" }, en: { title: "x" } } } : w));
+  const evilHtml = bookHtml(buildBookModel(evil, "fr", "Avant-propos"), render).join("");
+  assert.ok(!evilHtml.includes("<img src=x") && !evilHtml.includes("<script>"));
+
+  const people = [
+    { key: "1", name: "Élodie Ngô", section: "Filière É", page: 5, haystack: normalize("Élodie Ngô Filière É") },
+    { key: "2", name: "ZOÉ MBARGA", section: "Filière B", page: 7, haystack: normalize("ZOÉ MBARGA Filière B") },
+    ...Array.from({ length: 12 }, (_, i) => ({ key: `m${i}`, name: `Marc ${i}`, section: "S", page: 9, haystack: normalize(`Marc ${i} S`) })),
+  ];
+  assert.equal(searchPeople(people, "elodie")[0].key, "1");
+  assert.equal(searchPeople(people, "ÉLODIE")[0].key, "1");
+  assert.equal(searchPeople(people, "ngo")[0].key, "1");
+  assert.equal(searchPeople(people, "zoe m")[0].key, "2");
+  assert.equal(searchPeople(people, "filiere e")[0].key, "1");
+  assert.equal(searchPeople(people, "e").length, 0);
+  assert.equal(searchPeople(people, " ").length, 0);
+  assert.equal(searchPeople(people, "marc").length, 8);
+  assert.equal(searchPeople(people, "inconnu").length, 0);
+  assert.equal(normalize("ÀÉÎÕÜ Çé"), "aeiou ce");
+
+  const fixtures = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
+  for (const period of fixtures.periods) {
+    for (const lang of ["fr", "en"]) {
+      assert.ok(period.preface[lang].length === 3 && period.preface[lang][0].includes(period.id));
+      const model = buildBookModel(period, lang, "P");
+      const named = period.artworks.filter((a) => a.role !== "group");
+      assert.equal(model.search.length, named.length, `${period.id}/${lang} : personnes du livre`);
+      assert.equal(model.pages.length % 2, 0);
+      const html = bookHtml(model, { ...render, period: period.id }).join("");
+      for (const person of named) assert.ok(html.includes(escapeHtml(person.texts[lang].title)), `${period.id}/${lang} : ${person.texts[lang].title} absent du livre`);
+    }
+    assert.equal(period.book.role, "book");
+    assert.ok(period.counts.students > 0 && period.counts.filieres > 0);
+  }
+  ok("Book : couverture, titre, sommaire cliquable, avant-propos fr/en, direction puis filieres sur page de gauche, six par page, nombre de pages pair, chaque personne une fois, aucun nom coupe (4 lignes, description 2), recherche sans accents ni casse, HTML echappe, vrais jeux de test");
+}
+
+{
+  const THREE = await import("three");
+  const { createBookStand, mountBook, periodOfBook, BOOK_TOP, BOOK_WIDTH } = await load("src/museum/artworks/createBookStand.ts");
+  const { pickBook, pickArtworkPart } = await load("src/museum/artworks/pickArtwork.ts");
+  const { createLectern } = await load("src/museum/artworks/createLectern.ts");
+  const book = { id: "2031-2032/livre", texts: { fr: { title: "T" }, en: { title: "T" } }, section: "hall", role: "book", width: 0.64, height: 0.45 };
+  const placed = { x: 2, z: -3, rotY: 0, radius: 0.45, artwork: book };
+  assert.equal(periodOfBook(book.id), "2031-2032");
+  assert.equal(periodOfBook("a/b/livre"), "a/b");
+  const stand = createBookStand(placed);
+  assert.equal(stand.root.userData.bookPeriod, "2031-2032");
+  assert.ok(stand.root.userData.board.getObjectByName("book-hit") && stand.root.userData.board.getObjectByName("plaque"));
+  assert.equal(stand.root.position.x, 2);
+  near(stand.collider.max.y, 1.3);
+  const viaLectern = createLectern(placed, { frameMaterial: new THREE.MeshBasicMaterial(), maxAnisotropy: 1 });
+  assert.equal(viaLectern.root.userData.bookPeriod, "2031-2032");
+  assert.ok(!viaLectern.root.userData.artwork && !viaLectern.root.getObjectByName("canvas"), "le livre n'est plus une planche de texte");
+  const hall = createLectern({ ...placed, artwork: { ...book, id: "hall/pupitre-x", role: undefined } }, { frameMaterial: new THREE.MeshBasicMaterial(), maxAnisotropy: 1 });
+  assert.equal(hall.root.userData.bookPeriod, undefined);
+  assert.ok(hall.root.getObjectByName("canvas"), "les pupitres du hall gardent leur planche");
+
+  const source = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.24), new THREE.MeshBasicMaterial());
+  const holder = mountBook(stand.root, source);
+  stand.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder);
+  near(box.min.y, BOOK_TOP, 1e-6);
+  near(box.max.y - box.min.y, 0.04 * (BOOK_WIDTH / 0.34), 1e-6);
+  const center = box.getCenter(new THREE.Vector3());
+  near(center.x, 2, 1e-6);
+  near(center.z, -3, 1e-6);
+  assert.ok(source.parent === null, "le modele source n'est pas deplace");
+
+  const scene = new THREE.Group();
+  scene.add(stand.root);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 50);
+  camera.position.set(2, BOOK_TOP + 0.9, -3 + 1.6);
+  camera.lookAt(2, BOOK_TOP, -3);
+  scene.updateMatrixWorld(true);
+  const aimed = pickBook(new THREE.Vector2(0, 0), camera, scene);
+  assert.equal(aimed?.period, "2031-2032");
+  assert.ok(aimed.distance > 0.5 && aimed.distance < 3);
+  assert.equal(pickArtworkPart(new THREE.Vector2(0, 0), camera, scene), null, "le livre n'est pas une oeuvre focalisable");
+  camera.lookAt(2, 3.5, -3);
+  assert.equal(pickBook(new THREE.Vector2(0, 0), camera, scene), null);
+  camera.position.set(2, BOOK_TOP + 0.9, -3 - 1.6);
+  camera.lookAt(2, BOOK_TOP, -3);
+  scene.updateMatrixWorld(true);
+  assert.equal(pickBook(new THREE.Vector2(0, 0), camera, scene)?.period, "2031-2032", "le livre se vise de tous les cotes");
+  const glb = path.join(PROJECT, "public", "models", "livre.glb");
+  assert.ok(fs.statSync(glb).size < 200_000);
+  assert.ok(/livre/.test(fs.readFileSync(path.join(PROJECT, "public", "models", "LICENSE.txt"), "utf8")));
+  ok("livre 3D a l'entree : socle avec plaque et zone de clic, modele pose sur le dessus et centre, visable de tous les cotes, pas une oeuvre focalisable, pupitres du hall inchanges, modele CC0 leger credite");
 }
 
 {

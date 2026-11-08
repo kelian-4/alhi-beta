@@ -9,7 +9,7 @@ const templates = new Map<string, Promise<THREE.Object3D>>();
 const plinthGeometries = new Map<string, THREE.BoxGeometry>();
 const plinthMaterial = new THREE.MeshStandardMaterial({ color: PLINTH_COLOR, roughness: 0.6 });
 
-function template(url: string, environment?: THREE.Texture): Promise<THREE.Object3D> {
+export function loadModel(url: string, environment?: THREE.Texture): Promise<THREE.Object3D> {
   let pending = templates.get(url);
   if (!pending) {
     pending = loader.loadAsync(url).then((gltf) => {
@@ -58,10 +58,10 @@ export async function buildDecor(
   const group = new THREE.Group();
   const colliders: THREE.Box3[] = [];
   const urls = [...new Set(items.map((item) => `${modelsBase}/${DECOR[item.model].file}`))];
-  await Promise.all(urls.map((url) => template(url, environment)));
+  await Promise.all(urls.map((url) => loadModel(url, environment)));
 
   for (const item of items) {
-    const source = await template(`${modelsBase}/${DECOR[item.model].file}`, environment);
+    const source = await loadModel(`${modelsBase}/${DECOR[item.model].file}`, environment);
     const pivot = new THREE.Group();
     pivot.position.set(item.x, 0, item.z);
     pivot.rotation.y = item.rotY;
