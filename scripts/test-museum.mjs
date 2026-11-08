@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { buildSync } from "esbuild";
-import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildBook, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, summaryLine, WALL_COLORS } from "../src/lib/museum-data.mjs";
+import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildArtPool, buildBook, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, summaryLine, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
 import { CORNER_POOL, DECOR, SEAT_POOL } from "../src/museum/data/decor.ts";
@@ -15,6 +15,7 @@ import { LECTERN_RADIUS, LECTERN_SPACING, planEntranceLecterns, planLecterns } f
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { doorClearances, overlaps, planDecor, planRoomDecor, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
+import { allocateArt, allocateCatalogArt, supplyFor } from "../src/museum/rooms/artAllocator.ts";
 import { shiftBranch } from "../src/museum/rooms/branchPlan.ts";
 import { OUTSIDE, sunAngle } from "../src/museum/data/outside.ts";
 import { initialsOf } from "../src/museum/utils/initials.ts";
@@ -229,6 +230,8 @@ const footprint = (a) => {
   return e.left + e.right;
 };
 const hallData = await buildHallCatalog({ base: "/b" });
+const artPool = await buildArtPool({ base: "/b" });
+const supplyOf = (periodId, sections, artworks, pool = artPool) => supplyFor(periodId, allocateCatalogArt(pool, [{ id: periodId, sections, artworks }], settings.visit.perRoom));
 const hallInput = (n, extra = {}) => ({
   doors: Array.from({ length: n }, (_, i) => ({ id: `promo:${i}`, label: `${2025 + i}` })),
   paintings: hallData.paintings,
@@ -470,7 +473,8 @@ const contextOf = (hall) => ({
     }
     for (let p = 0; p < 3 + i * 2; p++) artworks.push(person(section.id, p));
   });
-  const plans = planRooms(artworks, sections, settings.visit.perRoom, hallData.paintings);
+  const supply = supplyOf("p", sections, artworks);
+  const plans = planRooms(artworks, sections, settings.visit.perRoom, supply);
 
   const intros = plans.filter((p) => p.kind === "intro");
   assert.equal(intros.length, 8);
@@ -486,11 +490,11 @@ const contextOf = (hall) => ({
   assert.deepEqual(people.map((a) => a.id), artworks.filter((a) => a.role !== "group").map((a) => a.id), "personne perdue, dupliquee ou deplacee");
   const arts = plans.flatMap((p) => p.artworks).filter((a) => a.id.includes("@"));
   assert.equal(new Set(arts.map((a) => a.id)).size, arts.length);
-  assert.ok(arts.every((a) => hallData.paintings.some((h) => h.image === a.image)));
+  assert.ok(arts.every((a) => artPool.some((h) => h.image === a.image)));
   const studentRooms = plans.filter((p) => p.kind !== "intro");
   assert.ok(studentRooms.every((p) => p.artworks.filter((a) => a.id.includes("@")).length === 1 && p.artworks.filter((a) => !a.id.includes("@")).length <= settings.visit.perRoom));
-  assert.deepEqual(planRooms(artworks, sections, settings.visit.perRoom, hallData.paintings), plans);
-  assert.equal(planRooms(artworks, sections, 6, []).flatMap((p) => p.artworks).filter((a) => a.id.includes("@")).length, 0);
+  assert.deepEqual(planRooms(artworks, sections, settings.visit.perRoom, supplyOf("p", sections, artworks)), plans);
+  assert.equal(planRooms(artworks, sections, 6, () => undefined).flatMap((p) => p.artworks).filter((a) => a.id.includes("@")).length, 0);
   ok("salles d'une promotion : une salle de photo par filiere en premier, puis les salles d'etudiants avec un tableau d'art chacune ; personne perdue ni deplacee, direction sans salle de photo, deterministe");
 
   const thickness = settings.rooms.wallThickness;
@@ -527,7 +531,7 @@ const contextOf = (hall) => ({
     }
     near(groupItem.artwork.width / groupItem.artwork.height, 1.5, 0.002);
     assert.ok(groupItem.artwork.width >= 4, `salle ${index}: photo de groupe trop petite (${groupItem.artwork.width.toFixed(2)})`);
-    const source = hallData.paintings.find((h) => h.image === artItem.artwork.image);
+    const source = artPool.find((h) => h.image === artItem.artwork.image);
     near(artItem.artwork.width / artItem.artwork.height, source.width / source.height, 0.002);
   }
   ok("salles de photo : photo de groupe agrandie sur le mur qui fait face a l'entree (au moins 4 m), image de decor sur un autre mur libre, proportions respectees, rien ne depasse, aucun tableau sur une porte (9 filieres, toutes formes de chemin)");
@@ -780,13 +784,95 @@ const contextOf = (hall) => ({
     ...Array.from({ length: 9 }, (_, i) => ({ ...base(`A/p${i}`), section: "filiere:A" })),
     ...Array.from({ length: 7 }, (_, i) => ({ ...base(`D/p${i}`), section: "direction" })),
   ];
-  const sansRole = hallData.paintings.map(({ role, ...rest }) => rest);
-  assert.ok(sansRole.every((w) => w.role === undefined));
-  const rooms = planRooms(works, sections, 6, sansRole).flatMap((r) => r.artworks);
+  const sansRole = artPool.map(({ role, ...rest }) => rest);
+  assert.ok(sansRole.length > 0 && sansRole.every((w) => w.role === undefined));
+  const rooms = planRooms(works, sections, 6, (slot) => sansRole[slot.length % sansRole.length]).flatMap((r) => r.artworks);
   const arts = rooms.filter((w) => w.id.includes("@"));
   assert.ok(arts.length >= 3 && arts.every(isDecor), "images de decor des salles");
   assert.ok(rooms.filter((w) => !w.id.includes("@")).every((w) => !isDecor(w)), "aucune personne marquee decor");
   ok("pas de focus sur le decor : images de decor, tableaux du hall, grande image et fresque sans etiquette ni selection (et sans masquer une personne derriere), personnes, photos de groupe et pupitres toujours focalisables, emprise symetrique sans etiquette");
+}
+
+{
+  const crypto = await import("node:crypto");
+  const artDir = path.join(PROJECT, "public", "art");
+  const described = JSON.parse(fs.readFileSync(path.join(artDir, "oeuvres.json"), "utf8"));
+  const onDisk = fs.readdirSync(artDir).filter((f) => f.endsWith(".webp")).sort();
+  assert.ok(described.length >= 60, `pas assez d'oeuvres : ${described.length}`);
+  assert.deepEqual(described.map((w) => w.file).sort(), onDisk, "oeuvres.json et le dossier ne decrivent pas les memes fichiers");
+  assert.equal(new Set(described.map((w) => w.file)).size, described.length);
+  assert.ok(described.every((w) => w.title && w.author));
+  const hash = (file) => crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex");
+  const artHashes = onDisk.map((f) => hash(path.join(artDir, f)));
+  assert.equal(new Set(artHashes).size, onDisk.length, "deux fichiers du lot ont le meme contenu");
+  for (const f of onDisk) {
+    const size = fs.statSync(path.join(artDir, f)).size;
+    assert.ok(size <= 250_000, `${f} pese ${size} octets`);
+    assert.equal(fs.readFileSync(path.join(artDir, f)).subarray(8, 12).toString(), "WEBP");
+  }
+  const brandDir = path.join(PROJECT, "public", "brand");
+  const brandHashes = fs.readdirSync(brandDir).filter((f) => f.endsWith(".webp")).map((f) => hash(path.join(brandDir, f)));
+  assert.ok(!brandHashes.some((h) => artHashes.includes(h)), "une image du hall est aussi dans le lot des salles");
+  const license = fs.readFileSync(path.join(artDir, "LICENSE.txt"), "utf8");
+  assert.ok(/CC0/.test(license) && /pmilovanov\/hermitage-art/.test(license) && /domaine public/.test(license));
+  assert.equal(artPool.length, described.length);
+  assert.ok(artPool.every((w) => w.role === "decor" && w.image.startsWith("/b/art/") && w.width > 0 && w.height > 0));
+  assert.equal(new Set(artPool.map((w) => w.image)).size, artPool.length);
+  assert.deepEqual(await buildArtPool({ artDir: path.join(os.tmpdir(), "alhi-dossier-inexistant") }), []);
+  ok("lot d'oeuvres : plus de 60 peintures WebP de moins de 250 Ko, sous licence CC0 creditee, decrites dans oeuvres.json, sans doublon de contenu, distinctes des images du hall");
+}
+
+{
+  const person = (section, i) => ({ id: `${section}/p${i}`, texts: { fr: { title: `P${i}` }, en: { title: `P${i}` } }, section, width: 0.39, height: 0.52, image: "/p.jpg" });
+  const makePeriod = (n) => {
+    const sections = Array.from({ length: 4 + (n % 3) }, (_, i) => ({ id: `filiere:F${i}`, name: { fr: `F${i}`, en: `F${i}` }, wall: "#ddd" }));
+    sections.push({ id: "direction", name: { fr: "Direction", en: "Administration" }, wall: "#ddd" });
+    const artworks = [];
+    sections.forEach((section, i) => {
+      if (section.id.startsWith("filiere:")) artworks.push({ id: `${section.id}/g`, texts: { fr: { title: "G" }, en: { title: "G" } }, section: section.id, role: "group", width: 1.5, height: 1, image: "/g.jpg" });
+      for (let k = 0; k < 4 + ((n + i * 3) % 14); k++) artworks.push(person(section.id, k));
+    });
+    return { id: `20${String(n).padStart(2, "0")}-20${String(n + 1).padStart(2, "0")}`, sections, artworks };
+  };
+  const periods = Array.from({ length: 30 }, (_, n) => makePeriod(n + 10));
+  const pool = Array.from({ length: 120 }, (_, i) => ({ id: `art/s${i}`, texts: { fr: { title: `S${i}` }, en: { title: `S${i}` } }, section: "hall", image: `/art/s${i}.webp`, width: 1.2, height: 0.8, role: "decor" }));
+  const perRoom = settings.visit.perRoom;
+  const plansOf = (list, given) => list.map((period) => planRooms(period.artworks, period.sections, perRoom, supplyFor(period.id, given)));
+  const given = allocateCatalogArt(pool, periods, perRoom);
+  const plans = plansOf(periods, given);
+  const decorOf = (planList) => planList.flat().flatMap((plan) => plan.artworks.filter((a) => a.id.includes("@")));
+  const all = decorOf(plans);
+  const roomsTotal = plans.flat().length;
+  assert.ok(roomsTotal > pool.length * 2, `jeu trop petit : ${roomsTotal} salles pour ${pool.length} images`);
+  assert.equal(new Set(all.map((a) => a.image)).size, all.length, "une image decorative apparait deux fois");
+  assert.equal(all.length, pool.length, "le lot doit etre entierement distribue puis s'arreter");
+  assert.equal(new Set(all.map((a) => a.id)).size, all.length);
+  let first = -1;
+  plans.forEach((periodPlans, i) => {
+    const bare = periodPlans.filter((plan) => !plan.artworks.some((a) => a.id.includes("@"))).length;
+    if (bare > 0 && first < 0) first = i;
+    if (first >= 0 && i > first) assert.equal(bare, periodPlans.length, "une promotion plus recente a une image alors qu'une plus ancienne n'en a pas");
+  });
+  assert.ok(first > 0 && first < periods.length - 1, "les promotions recentes doivent rester sans image quand le lot est vide");
+  assert.ok(plans[0].every((plan) => plan.artworks.some((a) => a.id.includes("@"))), "la premiere promotion est servie la premiere");
+  assert.ok(plans.flat().every((plan) => plan.artworks.filter((a) => a.id.includes("@")).length <= 1));
+  assert.deepEqual(plansOf(periods, allocateCatalogArt(pool, periods, perRoom)), plans);
+  const fewer = periods.slice(0, 12);
+  const sameStart = plansOf(fewer, allocateCatalogArt(pool, fewer, perRoom));
+  assert.deepEqual(sameStart, plans.slice(0, 12), "ajouter une promotion a la fin ne doit rien changer aux precedentes");
+  const empty = plansOf(periods.slice(0, 3), allocateCatalogArt([], periods, perRoom));
+  assert.equal(decorOf(empty).length, 0, "lot vide : aucune image");
+  assert.equal(allocateArt(pool, []).size, 0);
+  const slots = Array.from({ length: 50 }, (_, i) => `s${i}`);
+  const small = allocateArt(pool.slice(0, 10), slots);
+  assert.equal(small.size, 10);
+  assert.deepEqual([...small.keys()], slots.slice(0, 10));
+  assert.equal(new Set([...small.values()].map((a) => a.id)).size, 10);
+  assert.notDeepEqual([...allocateArt(pool, slots).values()].map((a) => a.id), pool.slice(0, 50).map((a) => a.id), "attribution dans l'ordre du lot : pas de melange");
+  assert.ok(!hallData.paintings.some((p) => p.image === hallData.mural.image), "la grande image du hall est aussi un tableau");
+  assert.ok(![hallData.mural, ...hallData.paintings].some((h) => artPool.some((a) => a.image === h.image)), "une image du hall est aussi dans le lot des salles");
+  assert.equal(new Set([hallData.mural, ...hallData.paintings].map((h) => h.image)).size, hallData.paintings.length + 1, "le hall repete une image");
+  ok("images a usage unique : 30 promotions et 120 images, aucune image deux fois, lot entierement distribue puis murs nus, promotions les plus anciennes servies d'abord, ajouter une promotion ne change pas les precedentes, lot vide sans image, deterministe, hall distinct des salles");
 }
 
 {

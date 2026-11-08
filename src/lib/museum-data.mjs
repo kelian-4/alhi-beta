@@ -343,8 +343,33 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
   };
 }
 
-export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir, contributorsFile } = {}) {
+export const ART_DIR = path.join(PROJECT_ROOT, "public", "art");
+
+export async function buildArtPool({ base = "", artDir = ART_DIR } = {}) {
+  const file = path.join(artDir, "oeuvres.json");
+  if (!fs.existsSync(file)) return [];
+  const works = JSON.parse(fs.readFileSync(file, "utf8")).sort((a, b) => a.file.localeCompare(b.file));
+  const pool = [];
+  const seen = new Set();
+  for (const work of works) {
+    if (seen.has(work.file) || !fs.existsSync(path.join(artDir, work.file))) continue;
+    seen.add(work.file);
+    const size = fitBox("hall", await imageSize(artDir, work.file));
+    const entry = { title: work.title, author: work.author };
+    pool.push({
+      id: `art/${work.file.replace(/\.[^.]+$/, "")}`,
+      texts: { fr: entry, en: entry },
+      section: "hall",
+      image: `${base}/art/${work.file}`,
+      role: "decor",
+      ...size,
+    });
+  }
+  return pool;
+}
+
+export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir, contributorsFile, artDir } = {}) {
   const periods = [];
   for (const period of loadPeriods(root)) periods.push(await buildPeriodCatalog(period, { root, base }));
-  return { periods, hall: await buildHallCatalog({ base, brandDir, contributorsFile }) };
+  return { periods, art: await buildArtPool({ base, artDir }), hall: await buildHallCatalog({ base, brandDir, contributorsFile }) };
 }

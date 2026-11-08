@@ -1,0 +1,16 @@
+Oeuvres decoratives des salles du musee (peintures du domaine public).
+
+Source : depot GitHub pmilovanov/hermitage-art
+https://github.com/pmilovanov/hermitage-art
+Licence du depot : CC0 1.0 Universal (domaine public), texte dans le fichier LICENSE du depot.
+Description du depot : images haute definition de peintures du musee de l'Ermitage (domaine public).
+
+Les peintures reproduites sont des oeuvres anciennes tombees dans le domaine public ; leurs reproductions
+sont placees par le depot source sous CC0.
+
+Modifications : redimensionnees (1200 px au plus sur le grand cote), converties en WebP (qualite reglee pour
+rester sous 200 Ko par image). Le titre et l'artiste de chaque oeuvre sont dans oeuvres.json, tires du nom
+de fichier d'origine.
+
+Ces images ne servent que de decor : une meme image n'est utilisee qu'une seule fois dans tout le musee.
+Ajouter une oeuvre : deposer le WebP dans ce dossier et l'ajouter a oeuvres.json.

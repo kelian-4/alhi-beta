@@ -20,6 +20,7 @@ export interface MuseumHall {
 
 export interface MuseumCatalog {
   periods: MuseumPeriod[];
+  art: Artwork[];
   hall: MuseumHall;
 }
 
@@ -28,6 +29,7 @@ export function readCatalog(): MuseumCatalog {
   const data = element ? (JSON.parse(element.textContent ?? '{}') as Partial<MuseumCatalog>) : {};
   return {
     periods: Array.isArray(data.periods) ? data.periods : [],
+    art: Array.isArray(data.art) ? data.art : [],
     hall: {
       paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [],
       mural: data.hall?.mural ?? null,

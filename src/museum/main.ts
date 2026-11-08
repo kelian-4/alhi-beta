@@ -14,6 +14,7 @@ import { t } from './i18n/strings';
 import { hallSpawn, planHall } from './rooms/hallPlan';
 import { centerHeightFor, type LayoutOptions } from './rooms/layout';
 import { roomTitle, type RoomPlan } from './rooms/plan';
+import { allocateCatalogArt, supplyFor } from './rooms/artAllocator';
 import { planRooms } from './rooms/roomPlans';
 import { RoomManager, type RoomInfo } from './rooms/RoomManager';
 import { Museum } from './scene/Museum';
@@ -51,6 +52,7 @@ const hall = planHall({
   barrierDistance: settings.barriers.distance,
   doorWidth: settings.rooms.door.width,
 });
+const allocatedArt = allocateCatalogArt(catalog.art, catalog.periods, settings.visit.perRoom);
 const hallRoom: RoomPlan = { section: HALL_SECTION, artworks: hall.layout.placed.map((placed) => placed.artwork), hall };
 
 let museum: Museum;
@@ -162,7 +164,7 @@ function pickDoor(pointer: THREE.Vector2): { id: string; distance: number } | nu
 function openDoor(id: string): boolean {
   const period = periodOfDoor(id);
   if (!period || rooms.isLeafOpen(id)) return false;
-  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, catalog.hall.paintings);
+  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, supplyFor(period.id, allocatedArt));
   if (plans.length === 0) {
     toast.show(t().door.empty, 2500);
     return false;
