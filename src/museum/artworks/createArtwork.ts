@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createMoldingGeometry, type ProfilePoint } from '../scene/molding';
 import { SPOT_TRACK_DISTANCE, type Wall } from '../scene/Room';
-import type { Artwork } from './artworksData';
+import { isDecor, type Artwork } from './artworksData';
 import { createLabel, LABEL_CENTER_HEIGHT, LABEL_GAP, LABEL_WIDTH } from './label';
 
 export interface ArtworkContext {
@@ -64,8 +64,9 @@ export function frameWidthFor(artwork: Pick<Artwork, 'width' | 'height'>): numbe
   return 0.05 + 0.04 * Math.max(artwork.width, artwork.height);
 }
 
-export function horizontalExtent(artwork: Pick<Artwork, 'width' | 'height'>): { left: number; right: number } {
+export function horizontalExtent(artwork: Pick<Artwork, 'width' | 'height' | 'role'>): { left: number; right: number } {
   const halfOuterWidth = artwork.width / 2 + frameWidthFor(artwork);
+  if (isDecor(artwork)) return { left: halfOuterWidth, right: halfOuterWidth };
   return { left: halfOuterWidth, right: halfOuterWidth + LABEL_GAP + LABEL_WIDTH };
 }
 
@@ -96,9 +97,11 @@ export function createArtwork(
   frame.name = 'frame';
   group.add(frame);
 
-  const label = createLabel(artwork, context.maxAnisotropy);
-  label.position.set(artwork.width / 2 + frameWidth + LABEL_GAP + LABEL_WIDTH / 2, LABEL_CENTER_HEIGHT - centerHeight, 0);
-  group.add(label);
+  if (!isDecor(artwork)) {
+    const label = createLabel(artwork, context.maxAnisotropy);
+    label.position.set(artwork.width / 2 + frameWidth + LABEL_GAP + LABEL_WIDTH / 2, LABEL_CENTER_HEIGHT - centerHeight, 0);
+    group.add(label);
+  }
 
   addSpotlight(group, artwork, centerHeight, context);
   return group;

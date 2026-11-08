@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { horizontalExtent } from './artworks/createArtwork';
+import { isDecor } from './artworks/artworksData';
 import { prefetchImages } from './artworks/imageCache';
 import { artworkOf, pickArtworkPart } from './artworks/pickArtwork';
 import { isNearArtwork } from './artworks/proximity';
@@ -137,7 +138,7 @@ function minimapRoom(room: RoomInfo) {
     openings: room.openings,
     artWalls: room.layout.artWalls,
     walls: rooms.roomOf(room.index)!.walls,
-    artworks: [...room.layout.placed],
+    artworks: room.layout.placed.filter((placed) => !isDecor(placed.artwork)),
     caption: captionOf(room),
   };
 }

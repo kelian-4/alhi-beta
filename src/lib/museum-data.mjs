@@ -300,6 +300,7 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
       texts: { fr: entry("fr"), en: entry("en") },
       section: "hall",
       image: `${base}/brand/${brand.file}`,
+      role: "decor",
       ...size,
     });
   }
@@ -328,6 +329,7 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
       en: { title: "They built this place", author: "The project contributors", description: names.join("\n\n") },
     },
     section: "hall",
+    role: "decor",
     page: { center: true, columns: 3 },
     ...fitBox("fresco", null),
   };

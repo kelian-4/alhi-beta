@@ -23,7 +23,7 @@ export function planRooms(
     const piece = (tag: string): Artwork[] => {
       if (art.length === 0) return [];
       const source = art[Math.floor(random() * art.length)];
-      return [{ ...source, id: `${source.id}@${section.id}#${tag}`, section: section.id }];
+      return [{ ...source, id: `${source.id}@${section.id}#${tag}`, section: section.id, role: 'decor' }];
     };
 
     if (group && isFiliere(section)) {

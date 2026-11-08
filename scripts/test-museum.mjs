@@ -728,6 +728,68 @@ const contextOf = (hall) => ({
 }
 
 {
+  const THREE = await import("three");
+  const { createArtwork, horizontalExtent: extentOf } = await load("src/museum/artworks/createArtwork.ts");
+  const { pickArtworkPart } = await load("src/museum/artworks/pickArtwork.ts");
+  const { isDecor } = await load("src/museum/artworks/artworksData.ts");
+  const base = (id, role) => ({ id, texts: { fr: { title: id }, en: { title: id } }, section: "hall", width: 1, height: 0.7, image: "/x.jpg", ...(role ? { role } : {}) });
+  const wall = { center: new THREE.Vector3(0, 0, 0), right: new THREE.Vector3(1, 0, 0), normal: new THREE.Vector3(0, 0, 1) };
+  const context = { frameMaterial: new THREE.MeshStandardMaterial(), maxAnisotropy: 1, ceilingHeight: 4.5, spotStrength: 1 };
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 50);
+  camera.position.set(0, 1.5, 3);
+  camera.lookAt(0, 1.5, 0);
+  const scene = (artwork) => {
+    const root = new THREE.Group();
+    const group = createArtwork(artwork, wall, 0, 1.5, context);
+    root.add(group);
+    root.updateMatrixWorld(true);
+    return { root, group };
+  };
+  const centre = new THREE.Vector2(0, 0);
+
+  const decor = scene(base("d", "decor"));
+  const person = scene(base("p"));
+  const group = scene(base("g", "group"));
+  assert.equal(decor.group.getObjectByName("label"), undefined, "un cadre de decor ne doit pas avoir d'etiquette");
+  assert.ok(person.group.getObjectByName("label"), "une personne garde son etiquette");
+  assert.ok(group.group.getObjectByName("label"), "une photo de groupe garde son etiquette");
+  assert.ok(decor.group.userData.spot, "les projecteurs du decor restent");
+  assert.equal(pickArtworkPart(centre, camera, decor.root), null, "un cadre de decor ne doit pas etre focalisable");
+  assert.equal(pickArtworkPart(centre, camera, person.root)?.group, person.group);
+  assert.equal(pickArtworkPart(centre, camera, group.root)?.group, group.group);
+
+  const front = new THREE.Group();
+  const behind = createArtwork(base("p2"), { ...wall, center: new THREE.Vector3(0, 0, -0.5) }, 0, 1.5, context);
+  front.add(decor.group.clone(), behind);
+  front.updateMatrixWorld(true);
+  assert.equal(pickArtworkPart(centre, camera, front)?.group, behind, "un cadre de decor ne doit pas masquer une personne placee derriere");
+
+  const a = extentOf(base("x", "decor"));
+  near(a.left, a.right);
+  assert.ok(extentOf(base("y")).right > extentOf(base("y")).left);
+  assert.ok(isDecor(base("d", "decor")) && !isDecor(base("p")) && !isDecor(base("g", "group")));
+
+  assert.ok(hallData.paintings.length > 0 && hallData.paintings.every(isDecor), "tableaux du hall");
+  assert.ok(isDecor(hallData.mural), "grande image du hall");
+  assert.ok(isDecor(hallData.fresco), "fresque des contributeurs");
+  assert.ok(hallData.lecterns.every((l) => !isDecor(l)), "les pupitres restent focalisables");
+
+  const sections = [{ id: "filiere:A", name: { fr: "A", en: "A" }, wall: "#ddd" }, { id: "direction", name: { fr: "D", en: "D" }, wall: "#ddd" }];
+  const works = [
+    { ...base("A/g", "group"), section: "filiere:A" },
+    ...Array.from({ length: 9 }, (_, i) => ({ ...base(`A/p${i}`), section: "filiere:A" })),
+    ...Array.from({ length: 7 }, (_, i) => ({ ...base(`D/p${i}`), section: "direction" })),
+  ];
+  const sansRole = hallData.paintings.map(({ role, ...rest }) => rest);
+  assert.ok(sansRole.every((w) => w.role === undefined));
+  const rooms = planRooms(works, sections, 6, sansRole).flatMap((r) => r.artworks);
+  const arts = rooms.filter((w) => w.id.includes("@"));
+  assert.ok(arts.length >= 3 && arts.every(isDecor), "images de decor des salles");
+  assert.ok(rooms.filter((w) => !w.id.includes("@")).every((w) => !isDecor(w)), "aucune personne marquee decor");
+  ok("pas de focus sur le decor : images de decor, tableaux du hall, grande image et fresque sans etiquette ni selection (et sans masquer une personne derriere), personnes, photos de groupe et pupitres toujours focalisables, emprise symetrique sans etiquette");
+}
+
+{
   const files = [];
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
     const p = path.join(d, e.name);

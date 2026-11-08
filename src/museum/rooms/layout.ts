@@ -80,7 +80,7 @@ export function fitToWall(artwork: Artwork, length: number, options: Pick<Layout
   let width = height * ratio;
   const room = length - 2 * WALL_MARGIN;
   for (let pass = 0; pass < 4; pass++) {
-    const extent = horizontalExtent({ width, height });
+    const extent = horizontalExtent({ width, height, role: artwork.role });
     const total = extent.left + extent.right;
     if (total <= room) break;
     width -= total - room;
