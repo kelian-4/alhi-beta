@@ -4,6 +4,7 @@ export const OUTSIDE = {
   yaw: 2.545,
   radius: 90,
   eye: 1.6,
+  ground: 0x948a55,
 };
 
 export function sunAngle(u: number, yaw: number): number {

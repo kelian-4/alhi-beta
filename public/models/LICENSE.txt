@@ -13,6 +13,7 @@ fauteuil, chaise-longue, chaise-spectateur, table-ronde, bananier, applique : pr
 table-basse, tambour, cloche, lanterne, banniere, suspension-lanterne, barre-lumineuse, guirlande-murale : projet Lunar Year, Polygonal Mind
 guirlande-lumineuse : projet Christmas, Polygonal Mind
 pot-tour : projet Towers, Polygonal Mind
+arbre-petit, arbre-moyen, arbre-grand, buisson-rond, buisson-long, fontaine, cloture : projet MomusPark, Polygonal Mind (decor du parvis)
 sculpture-girafe, sculpture-paon, sculpture-ours, sculpture-cheval : projet XYZ, Polygonal Mind
 
 Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind

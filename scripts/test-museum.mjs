@@ -14,6 +14,7 @@ import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
 import { LECTERN_RADIUS, LECTERN_SPACING, planEntranceLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { hashString } from "../src/museum/utils/random.ts";
+import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, PORCH_BEAM_BOTTOM, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
 import { PROMOTION_CAP, TEMPLATES, createDecorMemory, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
@@ -404,10 +405,10 @@ const contextOf = (hall) => ({
     assert.ok(license.includes(file.replace(".glb", "")), `${file}: absent du fichier de licence`);
   }
   for (const [name, m] of Object.entries(DECOR)) {
-    assert.ok(m.height > 0 && m.halfX >= 0.2 && (m.halfZ >= 0.2 || m.mount === "wall"), `${name}: dimensions`);
+    assert.ok(m.height > 0 && m.halfX >= 0.2 && m.halfZ >= 0.05, `${name}: dimensions`);
     assert.ok(!m.plinth || (m.plinth.height > 0 && m.plinth.width / 2 <= Math.max(m.halfX, m.halfZ) + 1e-9), `${name}: socle plus large que l'emprise`);
   }
-  assert.ok(total < 3_200_000, `modeles trop lourds : ${total}`);
+  assert.ok(total < 4_000_000, `modeles trop lourds : ${total}`);
   assert.ok(Object.keys(DECOR).length >= 40, `pas assez de modeles : ${Object.keys(DECOR).length}`);
   ok("modeles 3D : catalogue et fichiers en correspondance exacte, GLB valides et legers, sans collision, textures WebP, licence CC0, plus aucune statue noire");
 }
@@ -1201,6 +1202,115 @@ const contextOf = (hall) => ({
   assert.ok(fs.statSync(glb).size < 200_000);
   assert.ok(/livre/.test(fs.readFileSync(path.join(PROJECT, "public", "models", "LICENSE.txt"), "utf8")));
   ok("livre 3D a l'entree : socle avec plaque et zone de clic, modele pose sur le dessus et centre, visable de tous les cotes, pas une oeuvre focalisable, pupitres du hall inchanges, modele CC0 leger credite");
+}
+
+{
+  const sharp = (await import("sharp")).default;
+  const THREE = await import("three");
+  const { createOutsideScene } = await load("src/museum/scene/outsideScene.ts");
+  const doorH = settings.rooms.door.height;
+  const thickness = settings.rooms.wallThickness;
+  for (const n of [0, 1, 4, 12, 30]) {
+    const hall = planHall(hallInput(n));
+    const glass = hall.openings.filter((o) => o.glass);
+    assert.equal(glass.length, 1);
+    assert.equal(glass[0].wall, "sud");
+    near(glass[0].offset, 0);
+    near(hall.bounds.west + hall.bounds.east, 0);
+    const plan = planOutside({ bounds: hall.bounds, doorX: 0, doorWidth, wallThickness: thickness, wallHeight: settings.rooms.height });
+    const south = hall.bounds.south;
+    assert.ok(plan.frontZ >= south + thickness - 1e-9, "le parvis commence apres le mur sud");
+    const rects = itemRects(plan);
+    rects.forEach((r, i) => assert.ok(r.minZ >= plan.frontZ - 1e-9, `${plan.items[i].model} entre dans le hall`));
+    for (const box of plan.boxes) assert.ok(box.min[2] >= plan.frontZ - 1e-9, `${box.name} entre dans le hall`);
+    assert.ok(plan.sign.z > plan.frontZ + 10 && plan.sign.text === SCHOOL_NAME);
+    assert.ok(plan.sign.y - plan.sign.height / 2 > 2.2 && plan.sign.y + plan.sign.height / 2 < 4.2);
+    near(plan.grass.minZ, plan.frontZ);
+    assert.ok(plan.grass.maxZ - plan.grass.minZ >= GROUND_RADIUS - 1e-9);
+    assert.ok(plan.plaza.minZ >= plan.frontZ + LANDING_DEPTH + STEP_COUNT * STEP_DEPTH - 1e-9);
+    assert.ok(plan.road.minZ > plan.plaza.maxZ - 3 && plan.road.minZ > plan.sign.z);
+    for (const r of [plan.plaza, plan.grass, plan.road]) near(r.minX + r.maxX, 0);
+    near(plan.sign.x, 0);
+
+    const mirrored = plan.items.filter((i) => Math.abs(i.x) > 0.01 && !i.model.startsWith("arbre-moyen") && i.model !== "arbre-grand");
+    for (const item of mirrored) assert.ok(plan.items.some((o) => o.model === item.model && Math.abs(o.x + item.x) < 1e-9 && Math.abs(o.z - item.z) < 1e-9), `${item.model} sans pendant de l'autre cote de la porte`);
+    const centred = plan.items.filter((i) => Math.abs(i.x) <= 0.01);
+    assert.ok(centred.every((i) => i.model === "fontaine"));
+    assert.ok(plan.items.filter((i) => i.model === "arbre-grand" || i.model === "arbre-moyen").every((i) => Math.abs(i.x) >= 11), "les grands arbres restent de part et d'autre de l'allee");
+
+    const corridor = { minX: -(doorWidth / 2 + 0.05), maxX: doorWidth / 2 + 0.05, minZ: plan.frontZ, maxZ: plan.frontZ + NEAR_FIELD };
+    rects.forEach((r, i) => assert.ok(!overlaps(r, corridor), `${plan.items[i].model} bouche la vue depuis la porte`));
+    for (const box of plan.boxes) {
+      const inCorridor = box.min[0] < corridor.maxX && box.max[0] > corridor.minX && box.min[2] < corridor.maxZ;
+      if (inCorridor && box.max[1] > 0) assert.ok(box.min[1] >= doorH + 0.3, `${box.name} coupe la vue (${box.min[1]})`);
+    }
+    assert.ok(PORCH_BEAM_BOTTOM >= doorH + 0.3);
+
+    for (const [i, a] of rects.entries()) for (const [j, b] of rects.entries()) if (j > i) assert.ok(!overlaps(a, b, -0.01) || plan.items[i].elevation !== plan.items[j].elevation, `${plan.items[i].model} chevauche ${plan.items[j].model}`);
+    plan.items.forEach((item, i) => {
+      assert.ok(DECOR[item.model], item.model);
+      assert.ok([0, PLAZA_Y, GRASS_Y].includes(item.elevation));
+      if (item.elevation === 0) assert.ok(rects[i].minX >= -3.4 && rects[i].maxX <= 3.4 && rects[i].maxZ <= plan.frontZ + LANDING_DEPTH + 1e-9, `${item.model} flotte au-dessus du palier`);
+      const k = item.height / DECOR[item.model].height;
+      assert.ok(k > 0.4 && k < 3.5, `${item.model}: echelle ${k}`);
+      assert.equal(item.mount, "floor");
+    });
+    assert.ok(plan.items.length >= 20 && plan.items.length <= 60, `${plan.items.length} objets`);
+    assert.deepEqual(planOutside({ bounds: hall.bounds, doorX: 0, doorWidth, wallThickness: thickness, wallHeight: settings.rooms.height }), plan);
+    assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan);
+  }
+
+  const hall = planHall(hallInput(3));
+  const plan = planOutside({ bounds: hall.bounds, doorX: 0, doorWidth, wallThickness: thickness, wallHeight: settings.rooms.height });
+  const shifted = planOutside({ bounds: { west: 40, east: 60, north: -10, south: 8 }, doorX: 50, doorWidth, wallThickness: thickness, wallHeight: settings.rooms.height });
+  assert.equal(shifted.items.length, plan.items.length);
+  shifted.items.forEach((item, i) => { near(item.x - 50, plan.items[i].x); near(item.z - shifted.frontZ, plan.items[i].z - plan.frontZ); });
+
+  const landing = plan.boxes.find((b) => b.name === "palier");
+  near(landing.max[1], 0, 0.02);
+  assert.ok(landing.max[1] <= 0);
+  const steps = plan.boxes.filter((b) => b.name.startsWith("marche-")).sort((a, b) => a.min[2] - b.min[2]);
+  assert.equal(steps.length, STEP_COUNT);
+  let previousTop = landing.max[1];
+  let previousZ = landing.max[2];
+  for (const step of steps) {
+    assert.ok(previousTop - step.max[1] > 0 && previousTop - step.max[1] <= STEP_RISE + 0.02, "marche trop haute ou plate");
+    near(step.min[2], previousZ, 1e-9);
+    assert.ok(step.min[0] <= -3 && step.max[0] >= 3);
+    previousTop = step.max[1];
+    previousZ = step.max[2];
+  }
+  assert.ok(Math.abs(previousTop - PLAZA_Y) <= 0.05, "la derniere marche doit arriver au niveau du parvis");
+  assert.ok(STEP_RISE <= 0.18 && STEP_DEPTH >= 0.3);
+
+  const used = new Set(plan.items.map((i) => i.model));
+  const weight = [...used].reduce((sum, m) => sum + fs.statSync(path.join(PROJECT, "public", "models", DECOR[m].file)).size, 0);
+  assert.ok(weight < 1_100_000, `assets du parvis : ${weight} octets`);
+  assert.ok([...used].every((m) => fs.statSync(path.join(PROJECT, "public", "models", DECOR[m].file)).size < 200_000));
+
+  const prairie = await sharp(path.join(PROJECT, "public", "outside", OUTSIDE_FILE)).raw().toBuffer({ resolveWithObject: true });
+  const { width, height, channels } = prairie.info;
+  const rgb = [0, 0, 0];
+  let count = 0;
+  for (let y = Math.floor(height * 0.52); y < Math.floor(height * 0.62); y++) for (let x = 0; x < width; x += 8) { for (let c = 0; c < 3; c++) rgb[c] += prairie.data[(y * width + x) * channels + c]; count++; }
+  const ground = [(OUTSIDE.ground >> 16) & 255, (OUTSIDE.ground >> 8) & 255, OUTSIDE.ground & 255];
+  rgb.forEach((v, c) => assert.ok(Math.abs(v / count - ground[c]) <= 30, `le sol ne se raccorde pas a l'horizon du panorama (canal ${c} : ${Math.round(v / count)} contre ${ground[c]})`));
+  assert.ok(OUTSIDE.radius > GROUND_RADIUS, "le sol doit rester dans la sphere du ciel");
+  const sunDir = sunAngle(OUTSIDE.sunU, OUTSIDE.yaw);
+  assert.ok(Math.abs(sunDir) < 60);
+
+  const environment = new THREE.Texture();
+  const scene = createOutsideScene({ ...plan, items: [] }, { modelsBase: "/m", environment });
+  const names = [];
+  scene.group.traverse((o) => { if (o.isMesh) names.push(o.name); });
+  for (const name of ["palier", "marche-0", "marche-2", "poutre", "toit", "panneau"]) assert.ok(names.includes(name), `${name} absent de la scene`);
+  assert.equal(names.length, plan.boxes.length + 3 + 2 + 1);
+  const parent = new THREE.Group();
+  parent.add(scene.group);
+  scene.dispose();
+  assert.equal(scene.group.parent, null, "le parvis doit se detacher de la salle");
+  scene.dispose();
+  ok("dehors : parvis en vraie 3D au sud de la porte vitree (palier, trois marches de 16 cm, porche a colonnes, parvis dalle, fontaine, lampadaires, bancs, arbres, cloture, portail avec le nom de l'ecole, route), aligne sur la porte, rien dans le hall, vue depuis la porte degagee, sol raccorde a l'horizon du panorama, assets legers, libere avec la salle");
 }
 
 {

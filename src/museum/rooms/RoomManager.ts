@@ -12,6 +12,8 @@ import { OUTSIDE } from '../data/outside';
 import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
 import { buildDecor, loadModel } from '../scene/decor';
 import { createOutside } from '../scene/outside';
+import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
+import { planOutside } from './outsidePlan';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
 import { createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
@@ -65,6 +67,7 @@ interface Slot {
   lecterns: THREE.Group | null;
   lecternColliders: THREE.Box3[];
   outside: THREE.Mesh | null;
+  outsideScene: OutsideScene | null;
 }
 
 const START_DISTANCE = 1.5;
@@ -218,6 +221,7 @@ export class RoomManager {
       lecterns: null,
       lecternColliders: [],
       outside: null,
+      outsideScene: null,
     };
   }
 
@@ -383,6 +387,17 @@ export class RoomManager {
       const centerX = (info.bounds.west + info.bounds.east) / 2;
       slot.outside = createOutside(this.options.outsideUrl, new THREE.Vector3(centerX, OUTSIDE.eye, info.bounds.south + 4));
       room.group.add(slot.outside);
+      slot.outsideScene = createOutsideScene(
+        planOutside({
+          bounds: info.bounds,
+          doorX: centerX,
+          doorWidth: this.options.room.door.width,
+          wallThickness: this.options.room.wallThickness,
+          wallHeight: this.options.room.height,
+        }),
+        { modelsBase: this.options.modelsBase, environment: this.options.environment },
+      );
+      room.group.add(slot.outsideScene.group);
     }
   }
 
@@ -465,6 +480,8 @@ export class RoomManager {
     slot.opened.clear();
     this.roomsGroup.remove(room.group);
     room.dispose();
+    slot.outsideScene?.dispose();
+    slot.outsideScene = null;
     if (slot.outside) {
       const material = slot.outside.material as THREE.MeshBasicMaterial;
       slot.outside.geometry.dispose();

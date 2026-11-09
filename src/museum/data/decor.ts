@@ -74,6 +74,13 @@ export const DECOR: Record<string, DecorModel> = {
   'barre-lumineuse': { file: 'barre-lumineuse.glb', height: 0.3, halfX: 1.55, halfZ: 0.2, yaw: 0, mount: 'ceiling' },
   'guirlande-murale': { file: 'guirlande-murale.glb', height: 1.2, halfX: 1.9, halfZ: 0.25, yaw: 0, mount: 'wall', elevation: 2.3 },
   'guirlande-lumineuse': { file: 'guirlande-lumineuse.glb', height: 0.3, halfX: 2.05, halfZ: 0.05, yaw: 0, mount: 'wall', elevation: 3.4 },
+  'arbre-petit': { file: 'arbre-petit.glb', height: 4.5, halfX: 2.1, halfZ: 1.9, yaw: 0 },
+  'arbre-moyen': { file: 'arbre-moyen.glb', height: 7, halfX: 3.8, halfZ: 4.2, yaw: 0 },
+  'arbre-grand': { file: 'arbre-grand.glb', height: 8, halfX: 5.3, halfZ: 3.2, yaw: 0 },
+  'buisson-rond': { file: 'buisson-rond.glb', height: 1.1, halfX: 0.97, halfZ: 0.65, yaw: 0 },
+  'buisson-long': { file: 'buisson-long.glb', height: 1.1, halfX: 1.15, halfZ: 0.6, yaw: 0 },
+  fontaine: { file: 'fontaine.glb', height: 1.5, halfX: 3.4, halfZ: 3.4, yaw: 0 },
+  cloture: { file: 'cloture.glb', height: 0.9, halfX: 1.58, halfZ: 0.06, yaw: 0 },
 };
 
 export const CORNER_POOL: readonly string[] = [

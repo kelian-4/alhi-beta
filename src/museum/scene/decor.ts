@@ -74,7 +74,7 @@ export async function buildDecor(
     const model = source.clone(true);
     standOnGround(model, item.height);
     const holder = new THREE.Group();
-    holder.position.y = item.mount === 'floor' ? item.plinth : item.elevation;
+    holder.position.y = item.mount === 'floor' ? item.plinth + item.elevation : item.elevation;
     holder.add(model);
     pivot.add(holder);
     group.add(pivot);
