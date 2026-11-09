@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createBarriers, type BarrierConfig, type Barriers, type FloorPoint } from './Barriers';
 import { createMoldingGeometry, type ProfilePoint } from './molding';
+import { DEFAULT_STYLE, FLOOR_TONES, TRIM_COLORS, type RoomStyle } from '../data/roomStyle';
 import { createParquetTexture, PARQUET_TILE_SIZE } from './parquet';
 import { createTextureCanvas } from '../utils/textureCanvas';
 
@@ -36,6 +37,7 @@ export interface RoomOptions {
   artWalls: readonly WallId[];
   signs: Partial<Record<string, string>>;
   wallColor: string;
+  style?: RoomStyle;
   barriers: BarrierConfig;
   maxAnisotropy: number;
   reflections: THREE.Texture;
@@ -75,7 +77,6 @@ export const SPOT_TRACK_DISTANCE = 1.55;
 export const DRAW_ORDER = { inFront: -2, walls: -1 } as const;
 
 const CEILING_COLOR = 0xf7f5f0;
-const TRIM_COLOR = 0xf1ece2;
 const BASEBOARD_COLOR = 0x3d3833;
 const THRESHOLD_COLOR = 0xd8d2c8;
 const FIXTURE_COLOR = 0x2b2b2e;
@@ -133,15 +134,36 @@ const unitPlane = new THREE.PlaneGeometry(1, 1);
 let materials: ReturnType<typeof createMaterials> | null = null;
 const IN_FRONT = new Set<THREE.Material>();
 const wallMaterials = new Map<string, THREE.MeshStandardMaterial>();
+const floorMaterials = new Map<number, THREE.MeshStandardMaterial>();
+const trimMaterials = new Map<number, THREE.MeshStandardMaterial>();
+
+function floorMaterial(index: number, maxAnisotropy: number): THREE.MeshStandardMaterial {
+  const tone = index % FLOOR_TONES.length;
+  let material = floorMaterials.get(tone);
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({ map: createParquetTexture(maxAnisotropy, FLOOR_TONES[tone]), roughness: 0.5 });
+    floorMaterials.set(tone, material);
+  }
+  return material;
+}
+
+function trimMaterial(index: number): THREE.MeshStandardMaterial {
+  const tone = index % TRIM_COLORS.length;
+  let material = trimMaterials.get(tone);
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({ color: TRIM_COLORS[tone], roughness: 0.85, vertexColors: true });
+    trimMaterials.set(tone, material);
+    IN_FRONT.add(material);
+  }
+  return material;
+}
 
 function createMaterials(maxAnisotropy: number) {
   const created = {
     ceiling: new THREE.MeshStandardMaterial({ color: CEILING_COLOR, roughness: 1 }),
-    trim: new THREE.MeshStandardMaterial({ color: TRIM_COLOR, roughness: 0.85, vertexColors: true }),
     baseboard: new THREE.MeshStandardMaterial({ color: BASEBOARD_COLOR, roughness: 0.6 }),
     threshold: new THREE.MeshStandardMaterial({ color: THRESHOLD_COLOR, roughness: 0.4 }),
     fixture: new THREE.MeshStandardMaterial({ color: FIXTURE_COLOR, roughness: 0.5, metalness: 0.3 }),
-    floor: new THREE.MeshStandardMaterial({ map: createParquetTexture(maxAnisotropy), roughness: 0.5 }),
     glass: new THREE.MeshBasicMaterial({ map: createLaylightTexture(maxAnisotropy) }),
     leaf: {
       slab: new THREE.MeshStandardMaterial({ color: LEAF_COLOR, roughness: 0.55 }),
@@ -161,7 +183,7 @@ function createMaterials(maxAnisotropy: number) {
       }),
     },
   };
-  for (const material of [created.trim, created.baseboard, created.fixture]) IN_FRONT.add(material);
+  for (const material of [created.baseboard, created.fixture]) IN_FRONT.add(material);
   return created;
 }
 
@@ -174,7 +196,9 @@ export function createRoom(options: RoomOptions): Room {
   const centerZ = (bounds.south + bounds.north) / 2;
   materials ??= createMaterials(maxAnisotropy);
   const shared = materials;
-  const wall = wallMaterial(options.wallColor, height);
+  const style = options.style ?? DEFAULT_STYLE;
+  const trim = trimMaterial(style.trim);
+  const wall = wallMaterial(style.wall || options.wallColor, height);
   const walls = Object.fromEntries(WALL_IDS.map((id) => [id, wallOf(id, bounds)])) as Record<WallId, Wall>;
   const frames = Object.fromEntries(WALL_IDS.map((id) => [id, wallFrame(walls[id])])) as Record<WallId, THREE.Matrix4>;
 
@@ -208,7 +232,7 @@ export function createRoom(options: RoomOptions): Room {
     uv.setXY(index, ((uv.getX(index) - 0.5) * width) / PARQUET_TILE_SIZE, (uv.getY(index) * depth) / PARQUET_TILE_SIZE);
   }
   disposables.push(floorGeometry);
-  const floor = new THREE.Mesh(floorGeometry, shared.floor);
+  const floor = new THREE.Mesh(floorGeometry, floorMaterial(style.floor, maxAnisotropy));
   floor.position.set(centerX, 0, centerZ);
   group.add(floor);
 
@@ -221,7 +245,7 @@ export function createRoom(options: RoomOptions): Room {
     ceilingPiece(sideStrip, depth, side * (width / 2 - sideStrip / 2), 0);
     ceilingPiece(laylight.width, endStrip, 0, side * (depth / 2 - endStrip / 2));
   }
-  parts.add(shared.trim, horizontalMolding(laylight.width / 2, laylight.depth / 2, LAYLIGHT_FRAME).translate(centerX, height, centerZ));
+  parts.add(trim, horizontalMolding(laylight.width / 2, laylight.depth / 2, LAYLIGHT_FRAME).translate(centerX, height, centerZ));
   const glassGeometry = new THREE.PlaneGeometry(laylight.width, laylight.depth).rotateX(Math.PI / 2);
   const glassUv = glassGeometry.getAttribute('uv');
   const panes = {
@@ -234,7 +258,7 @@ export function createRoom(options: RoomOptions): Room {
   glass.position.set(centerX, height + LAYLIGHT_WELL, centerZ);
   group.add(glass);
 
-  parts.add(shared.trim, horizontalMolding(width / 2, depth / 2, CORNICE).translate(centerX, height, centerZ));
+  parts.add(trim, horizontalMolding(width / 2, depth / 2, CORNICE).translate(centerX, height, centerZ));
 
   const track = { width: width - 2 * SPOT_TRACK_DISTANCE, depth: depth - 2 * SPOT_TRACK_DISTANCE };
   const trackY = height - TRACK_SIZE.height / 2;
@@ -280,15 +304,15 @@ export function createRoom(options: RoomOptions): Room {
     for (const opening of here) {
       const { offset } = opening;
       for (const side of [-1, 1]) {
-        addBox(shared.trim, frame, offset + side * (door.width / 2 - LINING / 2), door.height / 2, wallZ, [LINING, door.height, halfThickness]);
+        addBox(trim, frame, offset + side * (door.width / 2 - LINING / 2), door.height / 2, wallZ, [LINING, door.height, halfThickness]);
       }
       addBox(wall, frame, offset, (door.height + height) / 2, wallZ, [door.width, height - door.height, halfThickness]);
-      addBox(shared.trim, frame, offset, door.height - LINING / 2, wallZ, [door.width, LINING, halfThickness]);
+      addBox(trim, frame, offset, door.height - LINING / 2, wallZ, [door.width, LINING, halfThickness]);
       addBox(shared.threshold, frame, offset, 0.004, wallZ, [door.width, 0.008, halfThickness]);
 
       const inner = { halfWidth: door.width / 2 - LINING, halfHeight: (door.height - LINING) / 2 };
       const architrave = createMoldingGeometry(inner.halfWidth, inner.halfHeight, ARCHITRAVE, ['right', 'top', 'left']);
-      parts.add(shared.trim, architrave.translate(offset, inner.halfHeight, 0).applyMatrix4(frame));
+      parts.add(trim, architrave.translate(offset, inner.halfHeight, 0).applyMatrix4(frame));
 
       const closure = new THREE.Mesh(unitPlane, wall);
       placeOnWall(closure, frame, offset, door.height / 2, -halfThickness);

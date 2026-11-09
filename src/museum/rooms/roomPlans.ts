@@ -15,6 +15,7 @@ export function planRooms(
   sections: readonly Section[],
   perRoom: number,
   art: ArtSupply,
+  scope = '',
 ): RoomPlan[] {
   const rooms: RoomPlan[] = [];
   for (const section of sections) {
@@ -27,7 +28,7 @@ export function planRooms(
     };
 
     if (group && isFiliere(section)) {
-      rooms.push({ section, kind: 'intro', seed: hashString(`${section.id}:intro`), artworks: [group, ...piece('intro')] });
+      rooms.push({ section, kind: 'intro', seed: hashString(`${scope}|${section.id}:intro`), artworks: [group, ...piece('intro')] });
     } else if (group) {
       people.unshift(group);
     }
@@ -38,7 +39,7 @@ export function planRooms(
       rooms.push({
         section,
         part,
-        seed: hashString(`${section.id}:${index}`),
+        seed: hashString(`${scope}|${section.id}:${index}`),
         artworks: [...chunk, ...piece(String(index))],
       });
     });

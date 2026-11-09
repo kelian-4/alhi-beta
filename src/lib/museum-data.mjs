@@ -7,7 +7,7 @@ import { filiereLabel, filiereLabelEn } from "./labels.mjs";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export const WALL_COLORS = ["#d0c4ac", "#b6c1a7", "#b1afa9"];
+export const WALL_COLORS = ["#d0c4ac", "#b6c1a7", "#b1afa9", "#d7c9a1", "#9fb4a8", "#c2a98f", "#aab5c4", "#c5b0b8", "#b9c2a0", "#c9b8a3"];
 export const FRAME_BOX = {
   portrait: { width: 0.42, height: 0.52 },
   group: { width: 1.5, height: 1 },

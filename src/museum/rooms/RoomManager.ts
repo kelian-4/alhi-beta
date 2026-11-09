@@ -9,11 +9,12 @@ import gsap from 'gsap';
 import { mountBook } from '../artworks/createBookStand';
 import { createLectern } from '../artworks/createLectern';
 import { OUTSIDE } from '../data/outside';
+import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
 import { buildDecor, loadModel } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
-import { planRoomDecor, type DecorItem, type Rect } from './decorPlan';
+import { createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
 import type { PlacedLectern } from './hallPlan';
 import { planEntranceLecterns } from './lecternPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
@@ -24,6 +25,7 @@ import { roomTitle, type RoomPlan } from './plan';
 export interface RoomInfo extends Pick<RoomPlan, 'section' | 'part'>, PlacedRoom {
   index: number;
   hall: boolean;
+  seed: number;
   outside: boolean;
   kind?: 'intro';
   decor: DecorItem[];
@@ -152,7 +154,8 @@ export class RoomManager {
     const thickness = this.options.room.wallThickness;
     const floor = planFloor(plans, { ...this.options.layout, wallThickness: thickness });
     const shifted = shiftBranch(floor, hall.info.bounds, opening.offset, thickness);
-    const slots = plans.map((plan, position) => this.makeSlot(this.slots.length + position, plan, shifted[position]));
+    const memory = createDecorMemory();
+    const slots = plans.map((plan, position) => this.makeSlot(this.slots.length + position, plan, shifted[position], memory));
     this.slots.push(...slots);
     this.branchDoor = doorId;
     this.arrange(this.currentIndex);
@@ -175,10 +178,11 @@ export class RoomManager {
     const floor: PlacedRoom[] = hall
       ? [{ bounds: hall.bounds, doors: {}, layout: hall.layout }]
       : planFloor(plans, { ...this.options.layout, wallThickness: this.options.room.wallThickness });
-    this.slots = plans.map((plan, index) => this.makeSlot(index, plan, floor[index]));
+    const memory = createDecorMemory();
+    this.slots = plans.map((plan, index) => this.makeSlot(index, plan, floor[index], memory));
   }
 
-  private makeSlot(index: number, plan: RoomPlan, placed: PlacedRoom): Slot {
+  private makeSlot(index: number, plan: RoomPlan, placed: PlacedRoom, memory: DecorMemory): Slot {
     const hall = plan.hall;
     const openings: Opening[] = hall
       ? hall.openings
@@ -188,7 +192,7 @@ export class RoomManager {
     const lecterns: PlacedLectern[] = hall
       ? hall.lecterns
       : planEntranceLecterns(placed.bounds, plan.lecterns?.length ?? 0).map((spot, position) => ({ ...spot, artwork: plan.lecterns![position] }));
-    const decor = hall ? hall.decor : this.decorFor(plan, placed, openings, lecterns);
+    const decor = hall ? hall.decor : this.decorFor(plan, placed, openings, lecterns, memory);
     return {
       info: {
         index,
@@ -196,6 +200,7 @@ export class RoomManager {
         part: plan.part,
         kind: plan.kind,
         hall: Boolean(hall),
+        seed: plan.seed ?? 0,
         outside: Boolean(hall?.outside),
         decor,
         lecterns,
@@ -216,7 +221,7 @@ export class RoomManager {
     };
   }
 
-  private decorFor(plan: RoomPlan, placed: PlacedRoom, openings: readonly Opening[], lecterns: readonly PlacedLectern[]): DecorItem[] {
+  private decorFor(plan: RoomPlan, placed: PlacedRoom, openings: readonly Opening[], lecterns: readonly PlacedLectern[], memory: DecorMemory): DecorItem[] {
     const { bounds } = placed;
     const obstacles: Rect[] = lecterns.map((item) => ({ minX: item.x - item.radius, maxX: item.x + item.radius, minZ: item.z - item.radius, maxZ: item.z + item.radius }));
     const group = placed.layout.placed.find((item) => item.artwork.role === 'group');
@@ -234,7 +239,7 @@ export class RoomManager {
         doorWidth: this.options.room.door.width,
         obstacles,
       },
-      { seed: plan.seed ?? 0, focus },
+      { seed: plan.seed ?? 0, focus, memory, wallHeight: this.options.room.height },
     );
   }
 
@@ -367,6 +372,7 @@ export class RoomManager {
       artWalls: info.layout.artWalls,
       signs: this.signsOf(info),
       wallColor: info.section.wall,
+      style: info.hall ? DEFAULT_STYLE : roomStyle(info.seed, info.section.wall),
       barriers: this.options.barriers,
       maxAnisotropy: this.options.hang.maxAnisotropy,
       reflections: this.options.hang.reflections,

@@ -66,7 +66,7 @@ export async function buildDecor(
     pivot.position.set(item.x, 0, item.z);
     pivot.rotation.y = item.rotY;
 
-    if (item.plinth > 0) {
+    if (item.mount === 'floor' && item.plinth > 0) {
       const plinth = new THREE.Mesh(plinthGeometry(item.plinthWidth, item.plinth), plinthMaterial);
       pivot.add(plinth);
     }
@@ -74,12 +74,12 @@ export async function buildDecor(
     const model = source.clone(true);
     standOnGround(model, item.height);
     const holder = new THREE.Group();
-    holder.position.y = item.plinth;
+    holder.position.y = item.mount === 'floor' ? item.plinth : item.elevation;
     holder.add(model);
     pivot.add(holder);
     group.add(pivot);
 
-    colliders.push(
+    if (item.mount === 'floor') colliders.push(
       new THREE.Box3(
         new THREE.Vector3(item.x - item.hx, 0, item.z - item.hz),
         new THREE.Vector3(item.x + item.hx, item.height + item.plinth, item.z + item.hz),

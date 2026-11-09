@@ -167,7 +167,7 @@ function pickDoor(pointer: THREE.Vector2): { id: string; distance: number } | nu
 function openDoor(id: string): boolean {
   const period = periodOfDoor(id);
   if (!period || rooms.isLeafOpen(id)) return false;
-  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, supplyFor(period.id, allocatedArt));
+  const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, supplyFor(period.id, allocatedArt), period.id);
   if (plans.length === 0) {
     toast.show(t().door.empty, 2500);
     return false;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLOOR_TONES, type FloorTone } from '../data/roomStyle';
 import { seededRandom } from '../utils/random';
 import { createTextureCanvas } from '../utils/textureCanvas';
 
@@ -9,13 +10,13 @@ const COLUMNS = 4;
 const PLANKS_PER_COLUMN = 12;
 const GAP = 2.5;
 
-export function createParquetTexture(maxAnisotropy: number): THREE.CanvasTexture {
+export function createParquetTexture(maxAnisotropy: number, tone: FloorTone = FLOOR_TONES[0]): THREE.CanvasTexture {
   const ctx = createTextureCanvas(SIZE, SIZE);
   const random = seededRandom(11);
   const columnWidth = SIZE / COLUMNS;
   const plankStep = SIZE / PLANKS_PER_COLUMN;
 
-  ctx.fillStyle = '#3a2c1f';
+  ctx.fillStyle = tone.base;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
   for (let column = 0; column < COLUMNS; column++) {
@@ -25,7 +26,7 @@ export function createParquetTexture(maxAnisotropy: number): THREE.CanvasTexture
     for (let plank = 0; plank < PLANKS_PER_COLUMN; plank++) {
       const seed = Math.floor(random() * 2 ** 31);
       const top = start + plank * plankStep;
-      for (const shift of [-SIZE, 0, SIZE]) drawPlank(ctx, seed, left, top + shift, columnWidth, plankStep, slope);
+      for (const shift of [-SIZE, 0, SIZE]) drawPlank(ctx, seed, left, top + shift, columnWidth, plankStep, slope, tone);
     }
   }
 
@@ -36,11 +37,11 @@ export function createParquetTexture(maxAnisotropy: number): THREE.CanvasTexture
   return texture;
 }
 
-function drawPlank(ctx: CanvasRenderingContext2D, seed: number, left: number, top: number, width: number, step: number, slope: number): void {
+function drawPlank(ctx: CanvasRenderingContext2D, seed: number, left: number, top: number, width: number, step: number, slope: number, tone: FloorTone): void {
   const random = seededRandom(seed);
-  const hue = 29 + random() * 6;
-  const saturation = 30 + random() * 8;
-  const lightness = 39 + random() * 8;
+  const hue = tone.hue[0] + random() * (tone.hue[1] - tone.hue[0]);
+  const saturation = tone.saturation[0] + random() * (tone.saturation[1] - tone.saturation[0]);
+  const lightness = tone.lightness[0] + random() * (tone.lightness[1] - tone.lightness[0]);
 
   const inset = (GAP / 2) * Math.SQRT2;
   const x0 = left + GAP / 2;

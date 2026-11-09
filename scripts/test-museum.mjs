@@ -9,11 +9,13 @@ import { buildSync } from "esbuild";
 import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildArtPool, buildBook, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, summaryLine, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
-import { CORNER_POOL, DECOR, SEAT_POOL } from "../src/museum/data/decor.ts";
+import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL } from "../src/museum/data/decor.ts";
 import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
 import { LECTERN_RADIUS, LECTERN_SPACING, planEntranceLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
-import { doorClearances, overlaps, planDecor, planRoomDecor, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
+import { hashString } from "../src/museum/utils/random.ts";
+import { PROMOTION_CAP, TEMPLATES, createDecorMemory, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
+import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
 import { allocateArt, allocateCatalogArt, supplyFor } from "../src/museum/rooms/artAllocator.ts";
 import { buildBookModel, chunkPeople, nameSize, normalize, searchPeople, PEOPLE_PER_PAGE } from "../src/museum/book/bookModel.ts";
@@ -402,38 +404,41 @@ const contextOf = (hall) => ({
     assert.ok(license.includes(file.replace(".glb", "")), `${file}: absent du fichier de licence`);
   }
   for (const [name, m] of Object.entries(DECOR)) {
-    assert.ok(m.height > 0 && m.halfX >= 0.2 && m.halfZ >= 0.2, `${name}: dimensions`);
+    assert.ok(m.height > 0 && m.halfX >= 0.2 && (m.halfZ >= 0.2 || m.mount === "wall"), `${name}: dimensions`);
     assert.ok(!m.plinth || (m.plinth.height > 0 && m.plinth.width / 2 <= Math.max(m.halfX, m.halfZ) + 1e-9), `${name}: socle plus large que l'emprise`);
   }
-  assert.ok(total < 1_200_000, `modeles trop lourds : ${total}`);
+  assert.ok(total < 3_200_000, `modeles trop lourds : ${total}`);
+  assert.ok(Object.keys(DECOR).length >= 40, `pas assez de modeles : ${Object.keys(DECOR).length}`);
   ok("modeles 3D : catalogue et fichiers en correspondance exacte, GLB valides et legers, sans collision, textures WebP, licence CC0, plus aucune statue noire");
 }
 {
   const area = (w, d, cx, cz) => ({ west: cx - w / 2, east: cx + w / 2, south: cz + d / 2, north: cz - d / 2 });
   const scenarios = [
-    { bounds: area(10, 10, 0, -5), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "nord", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"], seat: true },
-    { bounds: area(12, 14, 30, -40), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "ovest"], seat: true },
-    { bounds: area(20, 10, -12, -30), openings: [{ id: "ovest", wall: "ovest", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "sud"], seat: true },
-    { bounds: area(6, 6, 0, 0), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord", "ovest", "est"], seat: false, minCorners: 0 },
+    { bounds: area(10, 10, 0, -5), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "nord", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"], roomy: true },
+    { bounds: area(12, 14, 30, -40), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "ovest"], roomy: true },
+    { bounds: area(20, 10, -12, -30), openings: [{ id: "ovest", wall: "ovest", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "sud"], roomy: true },
+    { bounds: area(6, 6, 0, 0), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord", "ovest", "est"], roomy: false },
   ];
-  const models = new Set();
-  const front = (i) => [Math.sin(i.rotY), Math.cos(i.rotY)];
+  const wallHeight = settings.rooms.height;
+  const kinds = new Set();
   for (const [index, scenario] of scenarios.entries()) {
     const lecterns = index === 0 ? planEntranceLecterns(scenario.bounds, 1) : [];
     const obstacles = lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
-    const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles };
+    const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles, wallHeight };
     const zone = visitorZone(context);
     const clear = doorClearances(context);
     const focus = { x: (scenario.bounds.west + scenario.bounds.east) / 2, z: scenario.bounds.north };
-    for (let seed = 0; seed < 60; seed++) {
-      const items = planRoomDecor(context, { seed, focus });
-      const seats = items.filter((i) => SEAT_POOL.includes(i.model));
-      const corners = items.filter((i) => !SEAT_POOL.includes(i.model));
-      assert.ok(corners.length <= 4 && seats.length <= 1);
-      assert.equal(seats.length, scenario.seat ? 1 : 0, `salle ${index}, graine ${seed}: banc`);
-      assert.ok(corners.length >= (scenario.minCorners ?? 3), `salle ${index}, graine ${seed}: trop peu d'objets (${corners.length})`);
-      for (const item of items) {
-        models.add(item.model);
+    for (let seed = 0; seed < 80; seed++) {
+      const { items, template } = planRoomDecorDetailed(context, { seed, focus, wallHeight });
+      assert.ok(TEMPLATES.includes(template));
+      kinds.add(template);
+      const floor = items.filter((i) => i.mount === "floor");
+      const walls = items.filter((i) => i.mount === "wall");
+      const ceiling = items.filter((i) => i.mount === "ceiling");
+      assert.equal(new Set(items.map((i) => i.model)).size, items.length, `salle ${index}, graine ${seed}: un modele deux fois dans la salle`);
+      if (scenario.roomy) assert.ok(floor.length >= 1, `salle ${index}, graine ${seed}: salle vide`);
+      assert.ok(floor.length <= 8 && walls.length <= 2 && ceiling.length <= 1);
+      for (const item of floor) {
         const r = rectOf(item);
         assert.ok(r.minX >= zone.minX - 2e-3 && r.maxX <= zone.maxX + 2e-3 && r.minZ >= zone.minZ - 2e-3 && r.maxZ <= zone.maxZ + 2e-3, `${item.model}: hors zone (salle ${index})`);
         assert.ok(!clear.some((c) => overlaps(r, c)), `${item.model} gene une porte (salle ${index})`);
@@ -443,24 +448,147 @@ const contextOf = (hall) => ({
         for (const [wall, gap] of Object.entries(wallGap)) {
           assert.ok(gap >= (scenario.artWalls.includes(wall) ? rope : 0.3) - 2e-3, `${item.model}: trop pres du mur ${wall} (salle ${index})`);
         }
+        assert.equal(item.elevation, 0);
       }
-      for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09), `${a.model} contre ${b.model}`);
-      for (const seat of seats) {
-        const v = [focus.x - seat.x, focus.z - seat.z];
-        assert.ok((front(seat)[0] * v[0] + front(seat)[1] * v[1]) / Math.hypot(...v) > 0.99, "le banc ne fait pas face au mur choisi");
+      for (const [i, a] of floor.entries()) for (const b of floor.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09), `${a.model} contre ${b.model}`);
+      for (const item of walls) {
+        const r = rectOf(item);
+        const touching = [r.minX - scenario.bounds.west, scenario.bounds.east - r.maxX, r.minZ - scenario.bounds.north, scenario.bounds.south - r.maxZ];
+        const wallName = ["ovest", "est", "nord", "sud"][touching.findIndex((g) => Math.abs(g) < 1e-6)];
+        assert.ok(wallName, `${item.model}: pas colle a un mur`);
+        assert.ok(!scenario.artWalls.includes(wallName), `${item.model}: accroche sur un mur de tableaux (${wallName})`);
+        assert.ok(!clear.some((c) => overlaps(r, c, 0.6 - 1e-6)), `${item.model} trop pres d'une porte`);
+        assert.ok(item.elevation + item.height <= wallHeight - 0.3, `${item.model}: trop haut`);
+        assert.ok(WALL_POOL.includes(item.model));
+      }
+      for (const [i, a] of walls.entries()) for (const b of walls.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09));
+      for (const item of ceiling) {
+        near(item.elevation + item.height, wallHeight, 1e-9);
+        assert.ok(CEILING_POOL.includes(item.model));
+        const r = rectOf(item);
+        assert.ok(r.minX >= scenario.bounds.west && r.maxX <= scenario.bounds.east && r.minZ >= scenario.bounds.north && r.maxZ <= scenario.bounds.south);
       }
       if (seed < 5) {
-        assert.deepEqual(planRoomDecor(context, { seed, focus }), items);
+        assert.deepEqual(planRoomDecor(context, { seed, focus, wallHeight }), items);
         assert.deepEqual(JSON.parse(JSON.stringify(items)), items);
       }
     }
   }
-  assert.ok(models.size >= 10, `peu de variete : ${[...models].join(", ")}`);
-  const a = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 1 }).map((i) => i.model).join();
-  const b = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 2 }).map((i) => i.model).join();
-  const c = planRoomDecor({ ...scenarios[0], barrierDistance: 1, doorWidth }, { seed: 3 }).map((i) => i.model).join();
-  assert.ok(new Set([a, b, c]).size > 1, "toutes les salles auraient le meme decor");
-  ok("decor des salles : 3 a 4 objets dans les coins et un banc face au mur choisi ; dans la zone de visite, hors des portes et du pupitre, sans chevauchement, deterministe, varie d'une salle a l'autre (4 formes de salle x 60 graines)");
+  assert.equal(kinds.size, TEMPLATES.length, `compositions utilisees : ${[...kinds].join(", ")}`);
+  for (const pool of [CORNER_POOL, SEAT_POOL, CENTER_POOL, EDGE_POOL, WALL_POOL, CEILING_POOL]) assert.ok(pool.every((m) => DECOR[m]));
+  assert.ok(WALL_POOL.every((m) => DECOR[m].mount === "wall") && CEILING_POOL.every((m) => DECOR[m].mount === "ceiling"));
+  assert.ok([...CORNER_POOL, ...SEAT_POOL, ...CENTER_POOL, ...EDGE_POOL].every((m) => (DECOR[m].mount ?? "floor") === "floor"));
+  ok("decor des salles : six compositions, objets au sol dans la zone de visite, hors des portes, des cordons et du pupitre, sans chevauchement ; objets muraux colles a un mur sans tableau et loin des portes ; lustre au plafond ; jamais deux fois le meme modele dans une salle ; deterministe (4 formes de salle x 80 graines)");
+}
+
+{
+  const area = (w, d, cx, cz) => ({ west: cx - w / 2, east: cx + w / 2, south: cz + d / 2, north: cz - d / 2 });
+  const shapes = [
+    { bounds: area(10, 10, 0, -5), openings: [{ id: "a", wall: "sud", offset: 0 }, { id: "b", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"] },
+    { bounds: area(12, 14, 30, -40), openings: [{ id: "a", wall: "sud", offset: 0 }, { id: "b", wall: "est", offset: 0 }], artWalls: ["nord", "ovest"] },
+    { bounds: area(20, 10, -12, -30), openings: [{ id: "a", wall: "ovest", offset: 0 }, { id: "b", wall: "est", offset: 0 }], artWalls: ["nord", "sud"] },
+    { bounds: area(14, 11, 5, 5), openings: [{ id: "a", wall: "nord", offset: 0 }, { id: "b", wall: "sud", offset: 0 }], artWalls: ["est"] },
+  ];
+  const promotions = Array.from({ length: 12 }, (_, p) => {
+    const memory = createDecorMemory();
+    return Array.from({ length: 24 }, (_, r) => {
+      const shape = shapes[(p + r) % shapes.length];
+      const context = { ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height };
+      return planRoomDecorDetailed(context, { seed: hashString(`P${p}|salle ${r}`), memory, wallHeight: settings.rooms.height });
+    });
+  });
+  const rooms = promotions.flat();
+  const setOf = (plan) => new Set(plan.items.map((i) => i.model));
+  const everUsed = new Set();
+  let coins = 0, withSeat = 0, withWall = 0, withLustre = 0, empty = 0;
+  const fingerprints = new Set();
+  for (const promotion of promotions) {
+    const counts = new Map();
+    promotion.forEach((plan, index) => {
+      assert.equal(setOf(plan).size, plan.items.length, "un modele deux fois dans une salle");
+      if (index > 0) {
+        const shared = [...setOf(plan)].filter((m) => setOf(promotion[index - 1]).has(m)).length;
+        assert.ok(shared <= 1, `salles voisines : ${shared} modeles en commun`);
+        assert.notEqual(plan.template, promotion[index - 1].template, "meme composition deux salles de suite");
+      }
+      for (const item of plan.items) counts.set(item.model, (counts.get(item.model) ?? 0) + 1);
+    });
+    assert.ok(Math.max(...counts.values()) <= PROMOTION_CAP, `un modele sert ${Math.max(...counts.values())} fois dans une promotion`);
+    assert.ok(counts.size >= 25, `promotion peu variee : ${counts.size} modeles distincts`);
+  }
+  for (const plan of rooms) {
+    for (const item of plan.items) everUsed.add(item.model);
+    if (plan.template === "coins") coins++;
+    if (plan.items.some((i) => SEAT_POOL.includes(i.model))) withSeat++;
+    if (plan.items.some((i) => i.mount === "wall")) withWall++;
+    if (plan.items.some((i) => i.mount === "ceiling")) withLustre++;
+    if (plan.items.length === 0) empty++;
+    fingerprints.add([...setOf(plan)].sort().join());
+  }
+  const n = rooms.length;
+  assert.equal(new Set(rooms.map((r) => r.template)).size, TEMPLATES.length);
+  assert.ok(coins / n < 0.3, `trop de salles « quatre coins » : ${coins}/${n}`);
+  assert.ok(withSeat / n < 0.8 && withSeat / n > 0.2, `salles avec banc : ${withSeat}/${n}`);
+  assert.ok(withWall / n > 0.25, `salles avec objet mural : ${withWall}/${n}`);
+  assert.ok(withLustre / n > 0.25 && withLustre / n < 0.75, `salles avec lustre : ${withLustre}/${n}`);
+  assert.ok(empty / n < 0.03, `salles vides : ${empty}/${n}`);
+  assert.ok(fingerprints.size / n > 0.95, `ensembles d'objets distincts : ${fingerprints.size}/${n}`);
+  assert.ok(everUsed.size >= 40, `modeles utilises : ${everUsed.size}`);
+  const again = (() => {
+    const memory = createDecorMemory();
+    return Array.from({ length: 24 }, (_, r) => {
+      const shape = shapes[r % shapes.length];
+      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
+    });
+  })();
+  const once = (() => {
+    const memory = createDecorMemory();
+    return Array.from({ length: 24 }, (_, r) => {
+      const shape = shapes[r % shapes.length];
+      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
+    });
+  })();
+  assert.deepEqual(again, once, "la suite de salles doit etre deterministe");
+  ok(`diversite du decor : 12 promotions de 24 salles, ${everUsed.size} modeles utilises, 25 modeles distincts au moins par promotion, aucun modele deux fois dans une salle, voisines avec au plus un modele commun, chaque modele au plus ${PROMOTION_CAP} fois par promotion, six compositions sans repetition d'une salle a l'autre, moins de 30 % de salles « quatre coins », objets muraux et lustres presents, deterministe`);
+}
+
+{
+  assert.ok(new Set(WALL_COLORS).size >= 10 && WALL_COLORS.every((c) => /^#[0-9a-f]{6}$/.test(c)), "au moins 10 couleurs de murs distinctes");
+  assert.ok(FLOOR_TONES.length >= 5 && TRIM_COLORS.length >= 4);
+  assert.deepEqual(roomStyle(42, "#d0c4ac"), roomStyle(42, "#d0c4ac"));
+  const floors = new Set(), trims = new Set(), walls = new Set();
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+  const lightness = (c) => { const [r, g, b] = hex(c); return (Math.max(r, g, b) + Math.min(r, g, b)) / 2; };
+  for (let seed = 0; seed < 500; seed++) {
+    for (const base of WALL_COLORS) {
+      const tinted = tintWall(base, seed);
+      assert.match(tinted, /^#[0-9a-f]{6}$/);
+      assert.ok(Math.abs(lightness(tinted) - lightness(base)) <= 0.036 + 0.006, `${base} -> ${tinted} change trop de clarte`);
+    }
+    const style = roomStyle(seed, "#d0c4ac");
+    assert.ok(style.floor >= 0 && style.floor < FLOOR_TONES.length && style.trim >= 0 && style.trim < TRIM_COLORS.length);
+    floors.add(style.floor); trims.add(style.trim); walls.add(style.wall);
+  }
+  assert.equal(floors.size, FLOOR_TONES.length);
+  assert.equal(trims.size, TRIM_COLORS.length);
+  assert.ok(walls.size > 100, `teintes de murs : ${walls.size}`);
+  assert.equal(tintWall("rouge", 1), "rouge");
+  assert.deepEqual(FLOOR_TONES[0].hue, [29, 35]);
+  assert.ok(FLOOR_TONES.every((t) => /^#[0-9a-f]{6}$/.test(t.base) && t.hue[0] < t.hue[1] && t.lightness[0] < t.lightness[1]));
+  assert.ok(new Set(FLOOR_TONES.map((t) => t.lightness[0])).size === FLOOR_TONES.length, "parquets trop semblables");
+
+  const sections = [{ id: "filiere:A", name: { fr: "A", en: "A" }, wall: "#ddd" }];
+  const works = Array.from({ length: 60 }, (_, i) => ({ id: `A/${i}`, texts: { fr: { title: `P${i}` }, en: { title: `P${i}` } }, section: "filiere:A", width: 0.39, height: 0.52, image: "/p.jpg" }));
+  const none = () => undefined;
+  const seedsOf = (scope) => planRooms(works, sections, 6, none, scope).map((r) => r.seed);
+  assert.deepEqual(seedsOf("2031-2032"), seedsOf("2031-2032"));
+  assert.notDeepEqual(seedsOf("2031-2032"), seedsOf("2032-2033"), "deux promotions ne doivent pas avoir les memes salles");
+  assert.equal(new Set(seedsOf("x")).size, seedsOf("x").length);
+  const styles = seedsOf("2031-2032").map((seed) => roomStyle(seed, "#d0c4ac"));
+  let changed = 0;
+  styles.slice(1).forEach((st, i) => { if (st.floor !== styles[i].floor || st.trim !== styles[i].trim || st.wall !== styles[i].wall) changed++; });
+  assert.ok(changed === styles.length - 1, "deux salles voisines ont exactement la meme ambiance");
+  ok("ambiance : 10 couleurs de murs, teinte de mur propre a chaque salle (clarte bornee), 5 parquets, 4 moulures, graines differentes d'une promotion a l'autre, voisines jamais identiques");
 }
 
 {

@@ -1,4 +1,4 @@
-import { CORNER_POOL, DECOR, SEAT_POOL } from '../data/decor.ts';
+import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL, type Mount } from '../data/decor.ts';
 import { seededRandom } from '../utils/random.ts';
 import type { Opening, RoomBounds, WallId } from '../scene/Room';
 
@@ -12,6 +12,8 @@ export interface DecorItem {
   plinthWidth: number;
   hx: number;
   hz: number;
+  mount: Mount;
+  elevation: number;
 }
 
 export interface Rect {
@@ -28,6 +30,7 @@ export interface DecorContext {
   barrierDistance: number;
   doorWidth: number;
   obstacles?: readonly Rect[];
+  wallHeight?: number;
 }
 
 export const ROPE_CLEARANCE = 0.5;
@@ -35,6 +38,7 @@ export const WALL_CLEARANCE = 0.4;
 export const DOOR_DEPTH = 2.2;
 const DOOR_SIDE = 0.15;
 const ITEM_GAP = 0.1;
+const WALL_DOOR_GAP = 0.6;
 const EPSILON = 1e-3;
 
 export function visitorZone(context: DecorContext): Rect {
@@ -82,6 +86,8 @@ export function makeItem(model: string, x: number, z: number, targetX: number, t
     plinthWidth: spec.plinth?.width ?? 0,
     hx: cos * spec.halfX + sin * spec.halfZ,
     hz: sin * spec.halfX + cos * spec.halfZ,
+    mount: spec.mount ?? 'floor',
+    elevation: spec.elevation ?? 0,
   };
 }
 
@@ -108,10 +114,14 @@ class Placer {
   readonly items: DecorItem[] = [];
   private readonly zone: Rect;
   private readonly blocked: Rect[];
+  private readonly doors: Rect[];
+  private readonly bounds: RoomBounds;
 
   constructor(context: DecorContext) {
     this.zone = visitorZone(context);
-    this.blocked = [...doorClearances(context), ...(context.obstacles ?? [])];
+    this.doors = doorClearances(context);
+    this.blocked = [...this.doors, ...(context.obstacles ?? [])];
+    this.bounds = context.bounds;
   }
 
   get area(): Rect {
@@ -120,12 +130,29 @@ class Placer {
 
   accepts(item: DecorItem): boolean {
     const rect = rectOf(item);
+    if (item.mount === 'ceiling') {
+      const inside = rect.minX >= this.bounds.west + 0.5 && rect.maxX <= this.bounds.east - 0.5 && rect.minZ >= this.bounds.north + 0.5 && rect.maxZ <= this.bounds.south - 0.5;
+      return inside && !this.items.some((other) => other.mount === 'ceiling');
+    }
+    if (item.mount === 'wall') {
+      const { bounds } = this;
+      const inside = rect.minX >= bounds.west - EPSILON && rect.maxX <= bounds.east + EPSILON && rect.minZ >= bounds.north - EPSILON && rect.maxZ <= bounds.south + EPSILON;
+      return (
+        inside &&
+        !this.doors.some((door) => overlaps(rect, door, WALL_DOOR_GAP)) &&
+        !this.items.some((other) => other.mount === 'wall' && overlaps(rect, rectOf(other), ITEM_GAP))
+      );
+    }
     const inside =
       rect.minX >= this.zone.minX - EPSILON &&
       rect.maxX <= this.zone.maxX + EPSILON &&
       rect.minZ >= this.zone.minZ - EPSILON &&
       rect.maxZ <= this.zone.maxZ + EPSILON;
-    return inside && !this.blocked.some((other) => overlaps(rect, other)) && !this.items.some((other) => overlaps(rect, rectOf(other), ITEM_GAP));
+    return (
+      inside &&
+      !this.blocked.some((other) => overlaps(rect, other)) &&
+      !this.items.some((other) => other.mount === 'floor' && overlaps(rect, rectOf(other), ITEM_GAP))
+    );
   }
 
   add(item: DecorItem): boolean {
@@ -163,44 +190,194 @@ export function planDecor(context: DecorContext): DecorItem[] {
   return placer.items;
 }
 
+export const PROMOTION_CAP = 4;
+export const DEFAULT_WALL_HEIGHT = 4.5;
+
+export type DecorTemplate = 'coins' | 'sculpture' | 'salon' | 'galerie' | 'niches' | 'epure';
+
+export const TEMPLATES: readonly DecorTemplate[] = ['coins', 'sculpture', 'salon', 'galerie', 'niches', 'epure'];
+
+export interface DecorMemory {
+  counts: Map<string, number>;
+  previous: ReadonlySet<string>;
+  previousTemplate: DecorTemplate | null;
+}
+
+export function createDecorMemory(): DecorMemory {
+  return { counts: new Map(), previous: new Set(), previousTemplate: null };
+}
+
 export interface RoomDecorOptions {
   seed: number;
   focus?: { x: number; z: number };
+  memory?: DecorMemory;
+  wallHeight?: number;
 }
 
+export interface RoomDecorPlan {
+  template: DecorTemplate;
+  items: DecorItem[];
+}
+
+class Chooser {
+  readonly used = new Set<string>();
+  private readonly random: () => number;
+  private readonly memory: DecorMemory;
+
+  constructor(random: () => number, memory: DecorMemory) {
+    this.random = random;
+    this.memory = memory;
+  }
+
+  private shared(): number {
+    let count = 0;
+    for (const model of this.used) if (this.memory.previous.has(model)) count++;
+    return count;
+  }
+
+  private allowed(model: string): boolean {
+    if (this.used.has(model)) return false;
+    if ((this.memory.counts.get(model) ?? 0) >= PROMOTION_CAP) return false;
+    return !this.memory.previous.has(model) || this.shared() < 1;
+  }
+
+  candidates(pool: readonly string[]): string[] {
+    const list = pool.filter((model) => this.allowed(model));
+    for (let index = list.length - 1; index > 0; index--) {
+      const other = Math.floor(this.random() * (index + 1));
+      [list[index], list[other]] = [list[other], list[index]];
+    }
+    return list;
+  }
+
+  commit(model: string): void {
+    this.used.add(model);
+    this.memory.counts.set(model, (this.memory.counts.get(model) ?? 0) + 1);
+  }
+}
+
+const CORNERS: readonly (readonly [number, number])[] = [
+  [-1, 1],
+  [1, 1],
+  [-1, -1],
+  [1, -1],
+];
+
 export function planRoomDecor(context: DecorContext, options: RoomDecorOptions): DecorItem[] {
+  return planRoomDecorDetailed(context, options).items;
+}
+
+export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorOptions): RoomDecorPlan {
   const placer = new Placer(context);
   const zone = placer.area;
   const random = seededRandom(options.seed);
+  const memory = options.memory ?? createDecorMemory();
+  const chooser = new Chooser(random, memory);
+  const { bounds } = context;
   const centerX = (zone.minX + zone.maxX) / 2;
   const centerZ = (zone.minZ + zone.maxZ) / 2;
+  const spanX = zone.maxX - zone.minX;
+  const spanZ = zone.maxZ - zone.minZ;
+  const roomy = spanX >= 5 && spanZ >= 5;
+  const focus = options.focus ?? { x: centerX, z: zone.minZ };
+  const wallHeight = options.wallHeight ?? DEFAULT_WALL_HEIGHT;
 
-  const pool = [...CORNER_POOL];
-  for (let index = pool.length - 1; index > 0; index--) {
-    const other = Math.floor(random() * (index + 1));
-    [pool[index], pool[other]] = [pool[other], pool[index]];
-  }
-  const corners: [number, number][] = [
-    [-1, 1],
-    [1, 1],
-    [-1, -1],
-    [1, -1],
-  ];
-  let next = 0;
-  for (const [sx, sz] of corners) {
-    for (let attempt = 0; attempt < pool.length; attempt++) {
-      const model = pool[(next + attempt) % pool.length];
-      if (placer.add(snapped(model, zone, { sx, sz }, centerX, centerZ))) {
-        next = (next + attempt + 1) % pool.length;
-        break;
+  const put = (pool: readonly string[], build: (model: string) => DecorItem): DecorItem | null => {
+    for (const model of chooser.candidates(pool)) {
+      const item = build(model);
+      if (placer.add(item)) {
+        chooser.commit(model);
+        return item;
       }
+    }
+    return null;
+  };
+
+  const corner = (sx: number, sz: number) => put(CORNER_POOL, (model) => snapped(model, zone, { sx, sz }, centerX, centerZ));
+  const pickCorners = (count: number): void => {
+    const start = Math.floor(random() * 4);
+    for (let index = 0; index < count; index++) {
+      const [sx, sz] = CORNERS[(start + index * (count === 2 ? 3 : 1)) % 4];
+      corner(sx, sz);
+    }
+  };
+  const sideTarget = (): { x: number; z: number } => {
+    const targets = [focus, { x: centerX, z: bounds.north }, { x: centerX, z: bounds.south }, { x: bounds.west, z: centerZ }, { x: bounds.east, z: centerZ }];
+    return random() < 0.55 ? focus : targets[1 + Math.floor(random() * 4)];
+  };
+
+  const previous = memory.previousTemplate;
+  let pick = TEMPLATES[Math.floor(random() * TEMPLATES.length)];
+  if (pick === previous) pick = TEMPLATES[(TEMPLATES.indexOf(pick) + 1 + Math.floor(random() * (TEMPLATES.length - 1))) % TEMPLATES.length];
+  if (!roomy && pick !== 'epure' && pick !== 'coins') pick = random() < 0.5 ? 'coins' : 'epure';
+  if (pick === 'niches' && spanZ < 6.5) pick = 'galerie';
+
+  if (pick === 'coins') {
+    pickCorners(4);
+    if (roomy && random() < 0.85) {
+      const target = sideTarget();
+      put(SEAT_POOL, (model) => makeItem(model, centerX, centerZ, target.x, target.z));
+    }
+  } else if (pick === 'sculpture') {
+    put(CENTER_POOL, (model) => makeItem(model, centerX, centerZ, focus.x, focus.z));
+    pickCorners(2);
+  } else if (pick === 'salon') {
+    const gap = 1.8;
+    const left = put(SEAT_POOL, (model) => makeItem(model, centerX - gap, centerZ, centerX + gap, centerZ));
+    if (left) put(SEAT_POOL, (model) => makeItem(model, centerX + gap, centerZ, centerX - gap, centerZ));
+    put(CENTER_POOL, (model) => makeItem(model, centerX, centerZ, focus.x, focus.z));
+    pickCorners(2);
+  } else if (pick === 'galerie') {
+    const alongX = random() < 0.5;
+    const sign = random() < 0.5 ? -1 : 1;
+    const spread = Math.min(3.4, ((alongX ? spanX : spanZ) - 2) / 2);
+    for (const step of [-1, 0, 1]) {
+      put(EDGE_POOL, (model) =>
+        alongX
+          ? snapped(model, zone, { x: centerX + step * spread, sz: sign }, centerX, centerZ)
+          : snapped(model, zone, { z: centerZ + step * spread, sx: sign }, centerX, centerZ),
+      );
+    }
+    pickCorners(2);
+  } else if (pick === 'niches') {
+    for (const sx of [-1, 1]) {
+      put(EDGE_POOL, (model) => snapped(model, zone, { sx, z: centerZ }, centerX, centerZ));
+      for (const offset of [-2, 2]) put(CORNER_POOL, (model) => snapped(model, zone, { sx, z: centerZ + offset }, centerX, centerZ));
+    }
+  } else {
+    pickCorners(2);
+    if (roomy && random() < 0.5) {
+      const target = sideTarget();
+      put(SEAT_POOL, (model) => makeItem(model, centerX, centerZ, target.x, target.z));
     }
   }
 
-  if (zone.maxX - zone.minX >= 5 && zone.maxZ - zone.minZ >= 5) {
-    const seat = SEAT_POOL[Math.floor(random() * SEAT_POOL.length)];
-    const focus = options.focus ?? { x: centerX, z: zone.minZ };
-    placer.add(makeItem(seat, centerX, centerZ, focus.x, focus.z));
+  if (random() < 0.5) {
+    put(CEILING_POOL, (model) => ({ ...makeItem(model, (bounds.west + bounds.east) / 2, (bounds.north + bounds.south) / 2, 0, 0), elevation: wallHeight - DECOR[model].height }));
   }
-  return placer.items;
+
+  const freeWalls = (['nord', 'sud', 'ovest', 'est'] as const).filter((wall) => !context.artWalls.includes(wall));
+  const wanted = random() < 0.7 ? (random() < 0.4 ? 2 : 1) : 0;
+  for (let index = 0; index < wanted && freeWalls.length > 0; index++) {
+    const wall = freeWalls[Math.floor(random() * freeWalls.length)];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const along = 0.15 + random() * 0.7;
+      const done = put(WALL_POOL, (model) => onWall(model, wall, along, bounds));
+      if (done) break;
+    }
+  }
+
+  memory.previous = new Set(chooser.used);
+  memory.previousTemplate = pick;
+  return { template: pick, items: placer.items };
+}
+
+export function onWall(model: string, wall: WallId, along: number, bounds: RoomBounds): DecorItem {
+  const depth = DECOR[model].halfZ;
+  const lengthX = bounds.east - bounds.west;
+  const lengthZ = bounds.south - bounds.north;
+  if (wall === 'nord') return makeItem(model, bounds.west + along * lengthX, bounds.north + depth, bounds.west + along * lengthX, bounds.north + depth + 1);
+  if (wall === 'sud') return makeItem(model, bounds.west + along * lengthX, bounds.south - depth, bounds.west + along * lengthX, bounds.south - depth - 1);
+  if (wall === 'ovest') return makeItem(model, bounds.west + depth, bounds.north + along * lengthZ, bounds.west + depth + 1, bounds.north + along * lengthZ);
+  return makeItem(model, bounds.east - depth, bounds.north + along * lengthZ, bounds.east - depth - 1, bounds.north + along * lengthZ);
 }
