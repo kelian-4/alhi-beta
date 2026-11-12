@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clearArtworkTexture, disposeArtwork, setArtworkTexture } from '../artworks/createArtwork';
+import { clearArtworkTexture, disposeArtwork, horizontalExtent, setArtworkTexture } from '../artworks/createArtwork';
 import { hangArtworks, sharedFrameMaterial, loadArtworkTexture, type HangOptions } from '../artworks/hangArtworks';
 import { redrawLabel } from '../artworks/label';
 import { artworkOf } from '../artworks/pickArtwork';
@@ -16,9 +16,9 @@ import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
 import { planOutside } from './outsidePlan';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
-import { createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
+import { artSpansOf, createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
 import type { PlacedLectern } from './hallPlan';
-import { planEntranceLecterns } from './lecternPlan';
+import { planCenterLecterns } from './lecternPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
 import { LightPool } from './LightPool';
@@ -194,7 +194,7 @@ export class RoomManager {
           .map((wall) => ({ id: wall, wall, offset: 0 }));
     const lecterns: PlacedLectern[] = hall
       ? hall.lecterns
-      : planEntranceLecterns(placed.bounds, plan.lecterns?.length ?? 0).map((spot, position) => ({ ...spot, artwork: plan.lecterns![position] }));
+      : planCenterLecterns(placed.bounds, plan.lecterns?.length ?? 0).map((spot, position) => ({ ...spot, artwork: plan.lecterns![position] }));
     const decor = hall ? hall.decor : this.decorFor(plan, placed, openings, lecterns, memory);
     return {
       info: {
@@ -242,6 +242,7 @@ export class RoomManager {
         barrierDistance: this.options.barriers.distance,
         doorWidth: this.options.room.door.width,
         obstacles,
+        artSpans: artSpansOf(placed.layout.placed, bounds, (item) => horizontalExtent(item.artwork)),
       },
       { seed: plan.seed ?? 0, focus, memory, wallHeight: this.options.room.height },
     );

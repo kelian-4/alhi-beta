@@ -21,14 +21,12 @@ export function planLecterns(bounds: RoomBounds, count: number): LecternSpot[] {
   }));
 }
 
-const ENTRANCE_SIDE = 2.4;
-const ENTRANCE_DEPTH = 1.7;
-
-export function planEntranceLecterns(bounds: RoomBounds, count: number): LecternSpot[] {
+export function planCenterLecterns(bounds: RoomBounds, count: number): LecternSpot[] {
   const centerX = (bounds.west + bounds.east) / 2;
+  const centerZ = (bounds.north + bounds.south) / 2;
   return Array.from({ length: count }, (_, index) => ({
-    x: centerX + ENTRANCE_SIDE + index * LECTERN_SPACING,
-    z: bounds.south - ENTRANCE_DEPTH,
+    x: centerX + (index - (count - 1) / 2) * LECTERN_SPACING,
+    z: centerZ,
     rotY: 0,
     radius: LECTERN_RADIUS,
   }));

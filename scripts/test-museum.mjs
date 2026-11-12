@@ -11,11 +11,11 @@ import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
 import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL } from "../src/museum/data/decor.ts";
 import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
-import { LECTERN_RADIUS, LECTERN_SPACING, planEntranceLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
+import { LECTERN_RADIUS, LECTERN_SPACING, planCenterLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { hashString } from "../src/museum/utils/random.ts";
 import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, PORCH_BEAM_BOTTOM, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
-import { PROMOTION_CAP, TEMPLATES, createDecorMemory, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
+import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
 import { allocateArt, allocateCatalogArt, supplyFor } from "../src/museum/rooms/artAllocator.ts";
@@ -408,7 +408,7 @@ const contextOf = (hall) => ({
     assert.ok(m.height > 0 && m.halfX >= 0.2 && m.halfZ >= 0.05, `${name}: dimensions`);
     assert.ok(!m.plinth || (m.plinth.height > 0 && m.plinth.width / 2 <= Math.max(m.halfX, m.halfZ) + 1e-9), `${name}: socle plus large que l'emprise`);
   }
-  assert.ok(total < 4_000_000, `modeles trop lourds : ${total}`);
+  assert.ok(total < 5_000_000, `modeles trop lourds : ${total}`);
   assert.ok(Object.keys(DECOR).length >= 40, `pas assez de modeles : ${Object.keys(DECOR).length}`);
   ok("modeles 3D : catalogue et fichiers en correspondance exacte, GLB valides et legers, sans collision, textures WebP, licence CC0, plus aucune statue noire");
 }
@@ -420,12 +420,23 @@ const contextOf = (hall) => ({
     { bounds: area(20, 10, -12, -30), openings: [{ id: "ovest", wall: "ovest", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "sud"], roomy: true },
     { bounds: area(6, 6, 0, 0), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord", "ovest", "est"], roomy: false },
   ];
+  const spansFor = (bounds, walls) => walls.map((wall) => {
+    const alongX = wall === "nord" || wall === "sud";
+    const lo = alongX ? bounds.west : bounds.north;
+    const hi = alongX ? bounds.east : bounds.south;
+    const mid = (lo + hi) / 2;
+    const half = (hi - lo) * 0.3;
+    return { wall, from: mid - half, to: mid + half };
+  });
   const wallHeight = settings.rooms.height;
   const kinds = new Set();
   for (const [index, scenario] of scenarios.entries()) {
-    const lecterns = index === 0 ? planEntranceLecterns(scenario.bounds, 1) : [];
+    const lecterns = index === 0 ? planCenterLecterns(scenario.bounds, 1) : [];
     const obstacles = lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
-    const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles, wallHeight };
+    const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles, wallHeight, artSpans: spansFor(scenario.bounds, scenario.artWalls) };
+    const shadows = artShadows(context);
+    const paths = pathways(context);
+    const deep = doorClearances(context, 4);
     const zone = visitorZone(context);
     const clear = doorClearances(context);
     const focus = { x: (scenario.bounds.west + scenario.bounds.east) / 2, z: scenario.bounds.north };
@@ -438,11 +449,26 @@ const contextOf = (hall) => ({
       const ceiling = items.filter((i) => i.mount === "ceiling");
       assert.equal(new Set(items.map((i) => i.model)).size, items.length, `salle ${index}, graine ${seed}: un modele deux fois dans la salle`);
       if (scenario.roomy) assert.ok(floor.length >= 1, `salle ${index}, graine ${seed}: salle vide`);
-      assert.ok(floor.length <= 8 && walls.length <= 2 && ceiling.length <= 1);
+      assert.ok(floor.length <= 8 && walls.length <= 1 && ceiling.length <= 1);
+      assert.ok(floor.filter((i) => DECOR[i.model].statue).length <= 1, "deux statues dans la meme salle");
       for (const item of floor) {
         const r = rectOf(item);
         assert.ok(r.minX >= zone.minX - 2e-3 && r.maxX <= zone.maxX + 2e-3 && r.minZ >= zone.minZ - 2e-3 && r.maxZ <= zone.maxZ + 2e-3, `${item.model}: hors zone (salle ${index})`);
         assert.ok(!clear.some((c) => overlaps(r, c)), `${item.model} gene une porte (salle ${index})`);
+        assert.ok(!deep.some((c) => overlaps(r, c)), `${item.model} a moins de 4 m d'une porte (salle ${index})`);
+        assert.ok(!paths.some((c) => overlaps(r, c)), `${item.model} sur le passage entre deux portes (salle ${index})`);
+        assert.ok(!shadows.some((c) => overlaps(r, c)), `${item.model} devant un tableau (salle ${index}, graine ${seed})`);
+        for (const span of context.artSpans) {
+          const depth = { nord: r.minZ - scenario.bounds.north, sud: scenario.bounds.south - r.maxZ, ovest: r.minX - scenario.bounds.west, est: scenario.bounds.east - r.maxX }[span.wall];
+          const [lo, hi] = span.wall === "nord" || span.wall === "sud" ? [r.minX, r.maxX] : [r.minZ, r.maxZ];
+          const facing = depth < 3.2 - 1e-9 && hi > span.from - 0.4 && lo < span.to + 0.4;
+          assert.ok(!facing, `${item.model} se tient devant les tableaux du mur ${span.wall} (salle ${index}, graine ${seed})`);
+        }
+        const [A, B] = scenario.openings.map((o) => o.wall);
+        if ((A === "nord" && B === "sud") || (A === "sud" && B === "nord")) {
+          const cx = (scenario.bounds.west + scenario.bounds.east) / 2;
+          assert.ok(Math.abs((r.minX + r.maxX) / 2 - cx) >= doorWidth / 2 + 0.4 + (r.maxX - r.minX) / 2 - 1e-9, `${item.model} barre le passage entre les deux portes (salle ${index})`);
+        }
         assert.ok(!obstacles.some((c) => overlaps(r, c)), `${item.model} chevauche le pupitre`);
         const rope = settings.barriers.distance + 0.3;
         const wallGap = { ovest: r.minX - scenario.bounds.west, est: scenario.bounds.east - r.maxX, nord: r.minZ - scenario.bounds.north, sud: scenario.bounds.south - r.maxZ };
@@ -458,6 +484,8 @@ const contextOf = (hall) => ({
         const wallName = ["ovest", "est", "nord", "sud"][touching.findIndex((g) => Math.abs(g) < 1e-6)];
         assert.ok(wallName, `${item.model}: pas colle a un mur`);
         assert.ok(!scenario.artWalls.includes(wallName), `${item.model}: accroche sur un mur de tableaux (${wallName})`);
+        assert.ok(!scenario.openings.some((o) => o.wall === wallName), `${item.model}: accroche sur un mur avec une porte (${wallName})`);
+        near(((r.minX + r.maxX) / 2 - (scenario.bounds.west + scenario.bounds.east) / 2) * (wallName === "nord" || wallName === "sud" ? 1 : 0) + ((r.minZ + r.maxZ) / 2 - (scenario.bounds.north + scenario.bounds.south) / 2) * (wallName === "est" || wallName === "ovest" ? 1 : 0), 0, 1e-6);
         assert.ok(!clear.some((c) => overlaps(r, c, 0.6 - 1e-6)), `${item.model} trop pres d'une porte`);
         assert.ok(item.elevation + item.height <= wallHeight - 0.3, `${item.model}: trop haut`);
         assert.ok(WALL_POOL.includes(item.model));
@@ -490,11 +518,17 @@ const contextOf = (hall) => ({
     { bounds: area(20, 10, -12, -30), openings: [{ id: "a", wall: "ovest", offset: 0 }, { id: "b", wall: "est", offset: 0 }], artWalls: ["nord", "sud"] },
     { bounds: area(14, 11, 5, 5), openings: [{ id: "a", wall: "nord", offset: 0 }, { id: "b", wall: "sud", offset: 0 }], artWalls: ["est"] },
   ];
+  const spansOf = (shape) => shape.artWalls.map((wall) => {
+    const alongX = wall === "nord" || wall === "sud";
+    const lo = alongX ? shape.bounds.west : shape.bounds.north;
+    const hi = alongX ? shape.bounds.east : shape.bounds.south;
+    return { wall, from: (lo + hi) / 2 - (hi - lo) * 0.3, to: (lo + hi) / 2 + (hi - lo) * 0.3 };
+  });
   const promotions = Array.from({ length: 12 }, (_, p) => {
     const memory = createDecorMemory();
     return Array.from({ length: 24 }, (_, r) => {
       const shape = shapes[(p + r) % shapes.length];
-      const context = { ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height };
+      const context = { ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height, artSpans: spansOf(shape) };
       return planRoomDecorDetailed(context, { seed: hashString(`P${p}|salle ${r}`), memory, wallHeight: settings.rooms.height });
     });
   });
@@ -514,8 +548,9 @@ const contextOf = (hall) => ({
       }
       for (const item of plan.items) counts.set(item.model, (counts.get(item.model) ?? 0) + 1);
     });
+    for (const [model, uses] of counts) if (DECOR[model].statue) assert.ok(uses <= STATUE_CAP, `la statue ${model} sert ${uses} fois dans une promotion`);
     assert.ok(Math.max(...counts.values()) <= PROMOTION_CAP, `un modele sert ${Math.max(...counts.values())} fois dans une promotion`);
-    assert.ok(counts.size >= 25, `promotion peu variee : ${counts.size} modeles distincts`);
+    assert.ok(counts.size >= 35, `promotion peu variee : ${counts.size} modeles distincts`);
   }
   for (const plan of rooms) {
     for (const item of plan.items) everUsed.add(item.model);
@@ -529,8 +564,8 @@ const contextOf = (hall) => ({
   const n = rooms.length;
   assert.equal(new Set(rooms.map((r) => r.template)).size, TEMPLATES.length);
   assert.ok(coins / n < 0.3, `trop de salles « quatre coins » : ${coins}/${n}`);
-  assert.ok(withSeat / n < 0.8 && withSeat / n > 0.2, `salles avec banc : ${withSeat}/${n}`);
-  assert.ok(withWall / n > 0.25, `salles avec objet mural : ${withWall}/${n}`);
+  assert.ok(withSeat / n < 0.8 && withSeat / n > 0.1, `salles avec banc : ${withSeat}/${n}`);
+  assert.ok(withWall / n > 0.1 && withWall / n < 0.3, `salles avec objet mural : ${withWall}/${n}`);
   assert.ok(withLustre / n > 0.25 && withLustre / n < 0.75, `salles avec lustre : ${withLustre}/${n}`);
   assert.ok(empty / n < 0.03, `salles vides : ${empty}/${n}`);
   assert.ok(fingerprints.size / n > 0.95, `ensembles d'objets distincts : ${fingerprints.size}/${n}`);
@@ -539,18 +574,71 @@ const contextOf = (hall) => ({
     const memory = createDecorMemory();
     return Array.from({ length: 24 }, (_, r) => {
       const shape = shapes[r % shapes.length];
-      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
+      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height, artSpans: spansOf(shape) }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
     });
   })();
   const once = (() => {
     const memory = createDecorMemory();
     return Array.from({ length: 24 }, (_, r) => {
       const shape = shapes[r % shapes.length];
-      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
+      return planRoomDecorDetailed({ ...shape, barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height, artSpans: spansOf(shape) }, { seed: hashString(`P0|salle ${r}`), memory, wallHeight: settings.rooms.height });
     });
   })();
   assert.deepEqual(again, once, "la suite de salles doit etre deterministe");
-  ok(`diversite du decor : 12 promotions de 24 salles, ${everUsed.size} modeles utilises, 25 modeles distincts au moins par promotion, aucun modele deux fois dans une salle, voisines avec au plus un modele commun, chaque modele au plus ${PROMOTION_CAP} fois par promotion, six compositions sans repetition d'une salle a l'autre, moins de 30 % de salles « quatre coins », objets muraux et lustres presents, deterministe`);
+  ok(`diversite du decor : 12 promotions de 24 salles, ${everUsed.size} modeles utilises, 35 modeles distincts au moins par promotion, aucun modele deux fois dans une salle, voisines avec au plus un modele commun, chaque modele au plus ${PROMOTION_CAP} fois par promotion, six compositions sans repetition d'une salle a l'autre, moins de 30 % de salles « quatre coins », objets muraux et lustres presents, deterministe`);
+}
+
+{
+  const { WALL_AXES } = await load("src/museum/scene/Room.ts");
+  const { horizontalExtent } = await load("src/museum/artworks/createArtwork.ts");
+  const bounds = { west: 20, east: 34, north: -63, south: -50 };
+  const cx = 27, cz = -56.5;
+  const centers = { nord: [cx, bounds.north], sud: [cx, bounds.south], est: [bounds.east, cz], ovest: [bounds.west, cz] };
+  for (const wall of ["nord", "sud", "est", "ovest"]) {
+    const right = WALL_AXES[wall].right;
+    const alongX = wall === "nord" || wall === "sud";
+    const axis = alongX ? 0 : 1;
+    const center = centers[wall][axis];
+    for (const offset of [0, 1.7, -2.3]) {
+      const world = center + (axis === 0 ? right.x : right.z) * offset;
+      const point = doorPoint({ id: "p", wall, offset }, bounds);
+      near(alongX ? point.x : point.z, world, 1e-9);
+      near(alongX ? point.z : point.x, alongX ? centers[wall][1] : centers[wall][0], 1e-9);
+    }
+    const frame = { artwork: { width: 1, height: 0.7 }, wall, position: 1.9 };
+    const extent = { left: 0.6, right: 1.4 };
+    const [span] = artSpansOf([frame], bounds, () => extent);
+    const lowWorld = center + (axis === 0 ? right.x : right.z) * (1.9 - 0.6);
+    const highWorld = center + (axis === 0 ? right.x : right.z) * (1.9 + 1.4);
+    near(span.from, Math.min(lowWorld, highWorld), 1e-9);
+    near(span.to, Math.max(lowWorld, highWorld), 1e-9);
+    assert.equal(span.wall, wall);
+  }
+  const two = artSpansOf([{ artwork: {}, wall: "nord", position: -3 }, { artwork: {}, wall: "nord", position: 2.5 }, { artwork: {}, wall: "est", position: 0 }], bounds, () => ({ left: 0.5, right: 0.5 }));
+  assert.equal(two.length, 2);
+  const nordSpan = two.find((x) => x.wall === "nord");
+  near(nordSpan.from, cx - 3.5, 1e-9);
+  near(nordSpan.to, cx + 3, 1e-9);
+  const real = horizontalExtent({ width: 1, height: 0.7, texts: { fr: { title: "x" }, en: { title: "x" } } });
+  assert.ok(real.left > 0.5 && real.right > real.left, "l'emprise reelle d'un tableau inclut son etiquette");
+
+  const ctx = { bounds, openings: [{ id: "n", wall: "nord", offset: 0 }, { id: "s", wall: "sud", offset: 0 }], artWalls: [], barrierDistance: settings.barriers.distance, doorWidth };
+  for (const rect of doorClearances(ctx)) assert.ok(rect.minX < cx && rect.maxX > cx, "la zone devant la porte doit etre centree sur la porte meme loin de l'origine");
+  const deep = doorClearances(ctx, 4);
+  near(deep[0].maxZ - deep[0].minZ, 4);
+  assert.equal(pathways(ctx).length, 1);
+  assert.equal(pathways({ ...ctx, openings: [{ id: "n", wall: "nord", offset: 0 }, { id: "e", wall: "est", offset: 0 }] }).length, 0, "pas de couloir entre deux portes de murs voisins");
+
+  for (const gone of ["banniere", "colonne-brisee", "lanterne", "rideau", "torche-murale", "buste-pierre"]) {
+    assert.equal(DECOR[gone], undefined, `${gone} doit rester retire`);
+    assert.ok(!fs.existsSync(path.join(PROJECT, "public", "models", `${gone}.glb`)));
+    for (const pool of [CORNER_POOL, SEAT_POOL, CENTER_POOL, EDGE_POOL, WALL_POOL, CEILING_POOL]) assert.ok(!pool.includes(gone));
+  }
+  const statues = Object.entries(DECOR).filter(([, m]) => m.statue).map(([name]) => name);
+  assert.ok(statues.length >= 18, `pas assez de statues differentes : ${statues.length}`);
+  assert.ok(statues.every((name) => CORNER_POOL.includes(name) || CENTER_POOL.includes(name)));
+  assert.equal(STATUE_CAP, 1);
+  ok("coherence : portes situees sur le vrai repere des murs (loin de l'origine aussi), emprise des tableaux sur chaque mur, zone de 4 m devant les portes, couloir entre portes opposees seulement, modeles signales retires, 18 statues differentes");
 }
 
 {
@@ -833,16 +921,21 @@ const contextOf = (hall) => ({
   ok("pupitres du hall : alignes, symetriques, hors des cordons et des portes, un par texte de l'ancienne page d'accueil");
 
   for (const size of [10, 12, 20]) {
-    const bounds = { west: -size / 2, east: size / 2, south: 0, north: -size };
-    const spots = planEntranceLecterns(bounds, 1);
-    const context2 = { bounds, openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["ovest", "est"], barrierDistance: settings.barriers.distance, doorWidth };
-    const zone2 = visitorZone(context2);
-    const r = { minX: spots[0].x - spots[0].radius, maxX: spots[0].x + spots[0].radius, minZ: spots[0].z - spots[0].radius, maxZ: spots[0].z + spots[0].radius };
-    assert.ok(r.minX >= zone2.minX && r.maxX <= zone2.maxX && r.minZ >= zone2.minZ && r.maxZ <= zone2.maxZ, `${size} m : livre hors de la zone de visite`);
-    assert.ok(!doorClearances(context2).some((c) => overlaps(r, c)), `${size} m : livre devant la porte d'entree`);
-    assert.equal(planEntranceLecterns(bounds, 0).length, 0);
+    for (const [cx, cz] of [[0, -size / 2], [37, -81], [-15, 22]]) {
+      const bounds = { west: cx - size / 2, east: cx + size / 2, south: cz + size / 2, north: cz - size / 2 };
+      const spots = planCenterLecterns(bounds, 1);
+      const context2 = { bounds, openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "nord", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"], barrierDistance: settings.barriers.distance, doorWidth };
+      const zone2 = visitorZone(context2);
+      const r = { minX: spots[0].x - spots[0].radius, maxX: spots[0].x + spots[0].radius, minZ: spots[0].z - spots[0].radius, maxZ: spots[0].z + spots[0].radius };
+      near(spots[0].x, cx);
+      near(spots[0].z, cz);
+      assert.ok(r.minX >= zone2.minX && r.maxX <= zone2.maxX && r.minZ >= zone2.minZ && r.maxZ <= zone2.maxZ, `${size} m : livre hors de la zone de visite`);
+      assert.ok(!doorClearances(context2).some((c) => overlaps(r, c)), `${size} m : livre devant une porte`);
+      assert.equal(planCenterLecterns(bounds, 0).length, 0);
+      assert.equal(planCenterLecterns(bounds, 2).length, 2);
+    }
   }
-  ok("livre de la promotion : pose a cote de la porte d'entree, jamais devant, dans la zone de visite, pour des salles de 10 a 20 m");
+  ok("livre de la promotion : au milieu de la premiere salle, dans la zone de visite, loin des portes, pour des salles de 10 a 20 m a n'importe quelle position");
 }
 
 {

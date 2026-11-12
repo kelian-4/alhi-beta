@@ -31,14 +31,25 @@ export interface DecorContext {
   doorWidth: number;
   obstacles?: readonly Rect[];
   wallHeight?: number;
+  artSpans?: readonly ArtSpan[];
+}
+
+export interface ArtSpan {
+  wall: WallId;
+  from: number;
+  to: number;
 }
 
 export const ROPE_CLEARANCE = 0.5;
 export const WALL_CLEARANCE = 0.4;
 export const DOOR_DEPTH = 2.2;
+export const DECOR_DOOR_DEPTH = 4;
+export const SHADOW_DEPTH = 3.2;
+export const SHADOW_MARGIN = 0.4;
+export const PATH_MARGIN = 0.4;
 const DOOR_SIDE = 0.15;
 const ITEM_GAP = 0.1;
-const WALL_DOOR_GAP = 0.6;
+const WALL_DOOR_GAP = 1;
 const EPSILON = 1e-3;
 
 export function visitorZone(context: DecorContext): Rect {
@@ -52,14 +63,79 @@ export function visitorZone(context: DecorContext): Rect {
   };
 }
 
-export function doorClearances(context: DecorContext): Rect[] {
+export function doorPoint(opening: Opening, bounds: RoomBounds): { x: number; z: number } {
+  const centerX = (bounds.west + bounds.east) / 2;
+  const centerZ = (bounds.north + bounds.south) / 2;
+  const { wall, offset } = opening;
+  if (wall === 'nord') return { x: centerX + offset, z: bounds.north };
+  if (wall === 'sud') return { x: centerX - offset, z: bounds.south };
+  if (wall === 'est') return { x: bounds.east, z: centerZ + offset };
+  return { x: bounds.west, z: centerZ - offset };
+}
+
+export function doorClearances(context: DecorContext, depth = DOOR_DEPTH): Rect[] {
   const { bounds, openings, doorWidth } = context;
-  return openings.map(({ wall, offset }) => {
-    const half = doorWidth / 2 + DOOR_SIDE;
-    if (wall === 'nord') return { minX: offset - half, maxX: offset + half, minZ: bounds.north, maxZ: bounds.north + DOOR_DEPTH };
-    if (wall === 'sud') return { minX: offset - half, maxX: offset + half, minZ: bounds.south - DOOR_DEPTH, maxZ: bounds.south };
-    if (wall === 'ovest') return { minX: bounds.west, maxX: bounds.west + DOOR_DEPTH, minZ: offset - half, maxZ: offset + half };
-    return { minX: bounds.east - DOOR_DEPTH, maxX: bounds.east, minZ: offset - half, maxZ: offset + half };
+  const half = doorWidth / 2 + DOOR_SIDE;
+  return openings.map((opening) => {
+    const { x, z } = doorPoint(opening, bounds);
+    if (opening.wall === 'nord') return { minX: x - half, maxX: x + half, minZ: bounds.north, maxZ: bounds.north + depth };
+    if (opening.wall === 'sud') return { minX: x - half, maxX: x + half, minZ: bounds.south - depth, maxZ: bounds.south };
+    if (opening.wall === 'ovest') return { minX: bounds.west, maxX: bounds.west + depth, minZ: z - half, maxZ: z + half };
+    return { minX: bounds.east - depth, maxX: bounds.east, minZ: z - half, maxZ: z + half };
+  });
+}
+
+export function pathways(context: DecorContext): Rect[] {
+  const { bounds, openings, doorWidth } = context;
+  const half = doorWidth / 2 + PATH_MARGIN;
+  const out: Rect[] = [];
+  openings.forEach((first, index) => {
+    for (const second of openings.slice(index + 1)) {
+      const sameAxis = (first.wall === 'nord' && second.wall === 'sud') || (first.wall === 'sud' && second.wall === 'nord');
+      const sameAxisSide = (first.wall === 'est' && second.wall === 'ovest') || (first.wall === 'ovest' && second.wall === 'est');
+      if (!sameAxis && !sameAxisSide) continue;
+      const a = doorPoint(first, bounds);
+      const b = doorPoint(second, bounds);
+      out.push({ minX: Math.min(a.x, b.x) - half, maxX: Math.max(a.x, b.x) + half, minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) });
+    }
+  });
+  return out;
+}
+
+export interface PlacedSpan {
+  wall: WallId;
+  position: number;
+  artwork: unknown;
+}
+
+export function artSpansOf<T extends PlacedSpan>(placed: readonly T[], bounds: RoomBounds, extent: (item: T) => { left: number; right: number }): ArtSpan[] {
+  const centerX = (bounds.west + bounds.east) / 2;
+  const centerZ = (bounds.north + bounds.south) / 2;
+  const byWall = new Map<WallId, ArtSpan>();
+  for (const item of placed) {
+    const { left, right } = extent(item);
+    const low = item.position - left;
+    const high = item.position + right;
+    const [from, to] =
+      item.wall === 'nord' ? [centerX + low, centerX + high]
+      : item.wall === 'sud' ? [centerX - high, centerX - low]
+      : item.wall === 'est' ? [centerZ + low, centerZ + high]
+      : [centerZ - high, centerZ - low];
+    const known = byWall.get(item.wall);
+    byWall.set(item.wall, known ? { wall: item.wall, from: Math.min(known.from, from), to: Math.max(known.to, to) } : { wall: item.wall, from, to });
+  }
+  return [...byWall.values()];
+}
+
+export function artShadows(context: DecorContext): Rect[] {
+  const { bounds } = context;
+  return (context.artSpans ?? []).map(({ wall, from, to }) => {
+    const low = Math.min(from, to) - SHADOW_MARGIN;
+    const high = Math.max(from, to) + SHADOW_MARGIN;
+    if (wall === 'nord') return { minX: low, maxX: high, minZ: bounds.north, maxZ: bounds.north + SHADOW_DEPTH };
+    if (wall === 'sud') return { minX: low, maxX: high, minZ: bounds.south - SHADOW_DEPTH, maxZ: bounds.south };
+    if (wall === 'ovest') return { minX: bounds.west, maxX: bounds.west + SHADOW_DEPTH, minZ: low, maxZ: high };
+    return { minX: bounds.east - SHADOW_DEPTH, maxX: bounds.east, minZ: low, maxZ: high };
   });
 }
 
@@ -117,10 +193,12 @@ class Placer {
   private readonly doors: Rect[];
   private readonly bounds: RoomBounds;
 
-  constructor(context: DecorContext) {
+  constructor(context: DecorContext, strict: boolean) {
     this.zone = visitorZone(context);
     this.doors = doorClearances(context);
-    this.blocked = [...this.doors, ...(context.obstacles ?? [])];
+    this.blocked = strict
+      ? [...doorClearances(context, DECOR_DOOR_DEPTH), ...pathways(context), ...artShadows(context), ...(context.obstacles ?? [])]
+      : [...this.doors, ...(context.obstacles ?? [])];
     this.bounds = context.bounds;
   }
 
@@ -164,7 +242,7 @@ class Placer {
 
 export function planDecor(context: DecorContext): DecorItem[] {
   const { bounds, openings } = context;
-  const placer = new Placer(context);
+  const placer = new Placer(context, false);
   const zone = placer.area;
   const middleZ = (bounds.north + bounds.south) / 2;
 
@@ -190,7 +268,8 @@ export function planDecor(context: DecorContext): DecorItem[] {
   return placer.items;
 }
 
-export const PROMOTION_CAP = 4;
+export const PROMOTION_CAP = 3;
+export const STATUE_CAP = 1;
 export const DEFAULT_WALL_HEIGHT = 4.5;
 
 export type DecorTemplate = 'coins' | 'sculpture' | 'salon' | 'galerie' | 'niches' | 'epure';
@@ -229,6 +308,11 @@ class Chooser {
     this.memory = memory;
   }
 
+  private hasStatue(): boolean {
+    for (const model of this.used) if (DECOR[model].statue) return true;
+    return false;
+  }
+
   private shared(): number {
     let count = 0;
     for (const model of this.used) if (this.memory.previous.has(model)) count++;
@@ -237,7 +321,9 @@ class Chooser {
 
   private allowed(model: string): boolean {
     if (this.used.has(model)) return false;
-    if ((this.memory.counts.get(model) ?? 0) >= PROMOTION_CAP) return false;
+    const cap = DECOR[model].statue ? STATUE_CAP : PROMOTION_CAP;
+    if ((this.memory.counts.get(model) ?? 0) >= cap) return false;
+    if (DECOR[model].statue && this.hasStatue()) return false;
     return !this.memory.previous.has(model) || this.shared() < 1;
   }
 
@@ -268,7 +354,7 @@ export function planRoomDecor(context: DecorContext, options: RoomDecorOptions):
 }
 
 export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorOptions): RoomDecorPlan {
-  const placer = new Placer(context);
+  const placer = new Placer(context, true);
   const zone = placer.area;
   const random = seededRandom(options.seed);
   const memory = options.memory ?? createDecorMemory();
@@ -352,19 +438,16 @@ export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorO
     }
   }
 
+  if (placer.items.filter((item) => item.mount === 'floor').length < 2) pickCorners(4);
+
   if (random() < 0.5) {
     put(CEILING_POOL, (model) => ({ ...makeItem(model, (bounds.west + bounds.east) / 2, (bounds.north + bounds.south) / 2, 0, 0), elevation: wallHeight - DECOR[model].height }));
   }
 
-  const freeWalls = (['nord', 'sud', 'ovest', 'est'] as const).filter((wall) => !context.artWalls.includes(wall));
-  const wanted = random() < 0.7 ? (random() < 0.4 ? 2 : 1) : 0;
-  for (let index = 0; index < wanted && freeWalls.length > 0; index++) {
+  const freeWalls = (['nord', 'sud', 'ovest', 'est'] as const).filter((wall) => !context.artWalls.includes(wall) && !context.openings.some((opening) => opening.wall === wall));
+  if (freeWalls.length > 0 && random() < 0.7) {
     const wall = freeWalls[Math.floor(random() * freeWalls.length)];
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const along = 0.15 + random() * 0.7;
-      const done = put(WALL_POOL, (model) => onWall(model, wall, along, bounds));
-      if (done) break;
-    }
+    put(WALL_POOL, (model) => onWall(model, wall, 0.5, bounds));
   }
 
   memory.previous = new Set(chooser.used);
