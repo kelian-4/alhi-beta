@@ -12,7 +12,7 @@ import type { Section } from './data/sections';
 import { settings } from './data/settings';
 import { onLanguageChange } from './i18n/language';
 import { t } from './i18n/strings';
-import { hallSpawn, planHall } from './rooms/hallPlan';
+import { LIBRARY_ID, hallSpawn, planHall } from './rooms/hallPlan';
 import { centerHeightFor, type LayoutOptions } from './rooms/layout';
 import { roomTitle, type RoomPlan } from './rooms/plan';
 import { allocateCatalogArt, supplyFor } from './rooms/artAllocator';
@@ -41,7 +41,7 @@ const layoutOptions: LayoutOptions = { ...settings.rooms, ...settings.artworks }
 const hall = planHall({
   doors: catalog.periods.map((period) => ({ id: PROMO_PREFIX + period.id, label: period.label })),
   paintings: catalog.hall.paintings,
-  mural: catalog.hall.mural ?? undefined,
+  library: { id: LIBRARY_ID, label: t().library.name },
   fresco: catalog.hall.fresco ?? undefined,
   lecterns: catalog.hall.lecterns,
   footprint: (artwork) => {
@@ -210,6 +210,7 @@ const aimHint = new AimHint(container);
 const SCREEN_CENTER = new THREE.Vector2(0, 0);
 museum.onUpdate((delta) => {
   rooms.update(museum.camera.position, delta);
+  rooms.updateView(museum.camera, performance.now());
   viewer.update(delta);
   const exploring = controls.enabled;
   const hit = exploring ? pickArtworkPart(SCREEN_CENTER, museum.camera, rooms.artworksRoot) : null;

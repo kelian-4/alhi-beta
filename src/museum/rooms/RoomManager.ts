@@ -13,6 +13,10 @@ import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
 import { buildDecor, loadModel } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
+import { createLibraryScene, type LibraryScene } from '../scene/libraryScene';
+import { planLibrary } from './libraryPlan';
+import { VIEW_INTERVAL_MS, extraWanted, isSeen, levelFor, wantsImages } from './viewPolicy';
+import { roomBox, seenBy, viewFrustum } from './viewCulling';
 import { planOutside } from './outsidePlan';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
@@ -27,6 +31,7 @@ import { roomTitle, type RoomPlan } from './plan';
 export interface RoomInfo extends Pick<RoomPlan, 'section' | 'part'>, PlacedRoom {
   index: number;
   hall: boolean;
+  library: boolean;
   seed: number;
   outside: boolean;
   kind?: 'intro';
@@ -68,6 +73,10 @@ interface Slot {
   lecternColliders: THREE.Box3[];
   outside: THREE.Mesh | null;
   outsideScene: OutsideScene | null;
+  library: LibraryScene | null;
+  lastSeen: number;
+  outsideSeen: number;
+  librarySeen: number;
 }
 
 const START_DISTANCE = 1.5;
@@ -79,6 +88,8 @@ export class RoomManager {
   readonly colliders: THREE.Box3[] = [];
   private readonly options: RoomManagerOptions;
   private readonly roomsGroup = new THREE.Group();
+  private lastView = -Infinity;
+  private lightsFor: THREE.Group | null = null;
   private readonly lights: LightPool;
   private slots: Slot[] = [];
   private currentIndex = -1;
@@ -162,7 +173,7 @@ export class RoomManager {
     this.slots.push(...slots);
     this.branchDoor = doorId;
     this.arrange(this.currentIndex);
-    this.refreshImages(this.currentIndex);
+    this.refreshImages(this.currentIndex, performance.now());
     return true;
   }
 
@@ -203,6 +214,7 @@ export class RoomManager {
         part: plan.part,
         kind: plan.kind,
         hall: Boolean(hall),
+        library: Boolean(hall?.library),
         seed: plan.seed ?? 0,
         outside: Boolean(hall?.outside),
         decor,
@@ -222,6 +234,10 @@ export class RoomManager {
       lecternColliders: [],
       outside: null,
       outsideScene: null,
+      library: null,
+      lastSeen: performance.now(),
+      outsideSeen: performance.now(),
+      librarySeen: performance.now(),
     };
   }
 
@@ -308,28 +324,75 @@ export class RoomManager {
   }
 
   private setCurrent(index: number): void {
+    const now = performance.now();
     this.currentIndex = index;
-    this.arrange(index);
-    this.refreshImages(index);
+    this.slots[index].lastSeen = now;
+    this.arrange(index, now);
+    this.refreshImages(index, now);
     const current = this.slots[index];
     this.lights.assign(current.artworks?.children ?? []);
+    this.lightsFor = current.artworks;
     this.options.onRoomChange(current.info, this.slots.length);
   }
 
-  private refreshImages(index: number): void {
-    const { imageRadius } = this.options.room;
+  updateView(camera: THREE.PerspectiveCamera, now: number): void {
+    if (this.currentIndex < 0 || now - this.lastView < VIEW_INTERVAL_MS) return;
+    this.lastView = now;
+    const { height } = this.options.room;
+    const frustum = viewFrustum(camera);
+    const inView = seenBy(frustum, this.slots.map((slot) => roomBox(slot.info.bounds, height)));
+    this.slots.forEach((slot, index) => {
+      if (inView[index] || index === this.currentIndex) slot.lastSeen = now;
+    });
+    const hall = this.slots.find((slot) => slot.info.hall && slot.room);
+    if (hall) {
+      const { bounds } = hall.info;
+      const { door } = this.options.room;
+      const centerX = (bounds.west + bounds.east) / 2;
+      const centerZ = (bounds.north + bounds.south) / 2;
+      const slack = 0.4;
+      const glassDoor = new THREE.Box3(
+        new THREE.Vector3(centerX - door.width / 2 - slack, 0, bounds.south - slack),
+        new THREE.Vector3(centerX + door.width / 2 + slack, door.height + slack, bounds.south + slack),
+      );
+      if (frustum.intersectsBox(glassDoor)) hall.outsideSeen = now;
+      if (extraWanted(now, hall.outsideSeen, false)) this.ensureOutside(hall);
+      else this.dropOutside(hall);
+      const libraryDoor = new THREE.Box3(
+        new THREE.Vector3(bounds.west - slack, 0, centerZ - door.width / 2 - slack),
+        new THREE.Vector3(bounds.west + slack, door.height + slack, centerZ + door.width / 2 + slack),
+      );
+      if (frustum.intersectsBox(libraryDoor)) hall.librarySeen = now;
+      if (extraWanted(now, hall.librarySeen, this.currentIndex === hall.info.index)) this.ensureLibrary(hall);
+      else this.dropLibrary(hall);
+    }
+    this.arrange(this.currentIndex, now);
+    this.refreshImages(this.currentIndex, now);
+    const group = this.slots[this.currentIndex]?.artworks ?? null;
+    if (group !== this.lightsFor) {
+      this.lights.assign(group?.children ?? []);
+      this.lightsFor = group;
+    }
+  }
+
+  private refreshImages(index: number, now: number): void {
+    const { imageRadius, buildRadius, shellRadius } = this.options.room;
     for (const slot of this.slots) {
-      if (Math.abs(slot.info.index - index) <= imageRadius) void this.loadImages(slot);
+      const distance = Math.abs(slot.info.index - index);
+      const seen = isSeen(now, slot.lastSeen);
+      const level = levelFor(distance, seen, { buildRadius, shellRadius });
+      if (wantsImages(level, distance, seen, imageRadius)) void this.loadImages(slot);
       else this.unloadImages(slot);
     }
   }
 
-  private arrange(index: number): void {
+  private arrange(index: number, now = performance.now()): void {
     const { shellRadius, buildRadius } = this.options.room;
     for (const slot of this.slots) {
       const distance = Math.abs(slot.info.index - index);
-      if (distance <= buildRadius) this.furnish(slot);
-      else if (distance <= shellRadius) {
+      const level = levelFor(distance, isSeen(now, slot.lastSeen), { buildRadius, shellRadius });
+      if (level === 'furnished') this.furnish(slot);
+      else if (level === 'shell') {
         this.build(slot);
         this.unfurnish(slot);
       } else this.teardown(slot);
@@ -384,22 +447,53 @@ export class RoomManager {
     });
     slot.room = room;
     this.roomsGroup.add(room.group);
-    if (info.outside) {
-      const centerX = (info.bounds.west + info.bounds.east) / 2;
-      slot.outside = createOutside(this.options.outsideUrl, new THREE.Vector3(centerX, OUTSIDE.eye, info.bounds.south + 4));
-      room.group.add(slot.outside);
-      slot.outsideScene = createOutsideScene(
-        planOutside({
-          bounds: info.bounds,
-          doorX: centerX,
-          doorWidth: this.options.room.door.width,
-          wallThickness: this.options.room.wallThickness,
-          wallHeight: this.options.room.height,
-        }),
-        { modelsBase: this.options.modelsBase, environment: this.options.environment },
-      );
-      room.group.add(slot.outsideScene.group);
-    }
+  }
+
+  private ensureOutside(slot: Slot): void {
+    const { room, info } = slot;
+    if (!room || !info.outside || slot.outsideScene) return;
+    const centerX = (info.bounds.west + info.bounds.east) / 2;
+    slot.outside = createOutside(this.options.outsideUrl, new THREE.Vector3(centerX, OUTSIDE.eye, info.bounds.south + 4));
+    room.group.add(slot.outside);
+    slot.outsideScene = createOutsideScene(
+      planOutside({
+        bounds: info.bounds,
+        doorX: centerX,
+        doorWidth: this.options.room.door.width,
+        wallThickness: this.options.room.wallThickness,
+        wallHeight: this.options.room.height,
+      }),
+      { modelsBase: this.options.modelsBase, environment: this.options.environment },
+    );
+    room.group.add(slot.outsideScene.group);
+  }
+
+  private dropOutside(slot: Slot): void {
+    slot.outsideScene?.dispose();
+    slot.outsideScene = null;
+    if (!slot.outside) return;
+    const material = slot.outside.material as THREE.MeshBasicMaterial;
+    slot.outside.removeFromParent();
+    slot.outside.geometry.dispose();
+    material.map?.dispose();
+    material.dispose();
+    slot.outside = null;
+  }
+
+  private ensureLibrary(slot: Slot): void {
+    const { room, info } = slot;
+    if (!room || !info.library || slot.library) return;
+    slot.library = createLibraryScene(planLibrary({ bounds: info.bounds, wallThickness: this.options.room.wallThickness }), t().library);
+    room.group.add(slot.library.group);
+    this.colliders.push(...slot.library.colliders);
+  }
+
+  private dropLibrary(slot: Slot): void {
+    if (!slot.library) return;
+    const gone = new Set(slot.library.colliders);
+    this.colliders.splice(0, this.colliders.length, ...this.colliders.filter((collider) => !gone.has(collider)));
+    slot.library.dispose();
+    slot.library = null;
   }
 
   private furnish(slot: Slot): void {
@@ -481,15 +575,8 @@ export class RoomManager {
     slot.opened.clear();
     this.roomsGroup.remove(room.group);
     room.dispose();
-    slot.outsideScene?.dispose();
-    slot.outsideScene = null;
-    if (slot.outside) {
-      const material = slot.outside.material as THREE.MeshBasicMaterial;
-      slot.outside.geometry.dispose();
-      material.map?.dispose();
-      material.dispose();
-      slot.outside = null;
-    }
+    this.dropOutside(slot);
+    this.dropLibrary(slot);
   }
 
   private async loadImages(slot: Slot, onProgress?: (loaded: number, total: number) => void): Promise<void> {

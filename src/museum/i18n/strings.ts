@@ -57,6 +57,10 @@ const fr = {
     spread: (from: number, to: number, total: number) => `Pages ${from}–${to} / ${total}`,
     single: (page: number, total: number) => `Page ${page} / ${total}`,
   },
+  library: {
+    name: 'Bibliothèque',
+    soon: 'Bientôt ouverte',
+  },
   hall: {
     caption: 'Hall des promotions',
   },
@@ -159,6 +163,10 @@ const en: Strings = {
     backLabel: 'Back cover',
     spread: (from: number, to: number, total: number) => `Pages ${from}–${to} / ${total}`,
     single: (page: number, total: number) => `Page ${page} / ${total}`,
+  },
+  library: {
+    name: 'Library',
+    soon: 'Opening soon',
   },
   hall: {
     caption: 'Hall of the classes',

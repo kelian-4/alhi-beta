@@ -262,8 +262,12 @@ export function planDecor(context: DecorContext): DecorItem[] {
   placer.add(snapped('vase-gris', zone, { sx: -1, sz: 1 }, 0, middleZ));
   placer.add(snapped('amphore', zone, { sx: 1, sz: 1 }, 0, middleZ));
 
-  for (const side of [-1, 1]) {
-    placer.add(snapped('banc-pierre', zone, { sx: side, z: middleZ }, side < 0 ? bounds.west : bounds.east, middleZ));
+  placer.add(snapped('banc-pierre', zone, { sx: 1, z: middleZ }, bounds.east, middleZ));
+  if (openings.some((opening) => opening.wall === 'ovest')) {
+    const doorZ = (bounds.north + bounds.south) / 2;
+    for (const offset of [-2.4, 2.4]) placer.add(snapped('banc-pierre', zone, { sx: -1, z: doorZ + offset }, bounds.east, doorZ + offset));
+  } else {
+    placer.add(snapped('banc-pierre', zone, { sx: -1, z: middleZ }, bounds.west, middleZ));
   }
   return placer.items;
 }

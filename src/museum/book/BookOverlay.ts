@@ -94,53 +94,58 @@ export class BookOverlay {
     this.hideResults();
     this.root.hidden = false;
 
-    const model = buildBookModel(
-      {
-        id: period.id,
-        sections: period.sections.map((section) => ({ id: section.id, name: section.name })),
-        artworks: period.artworks,
-        preface: period.preface,
-        counts: period.counts,
-      },
-      lang,
-      this.labels.preface,
-    );
-    this.model = model;
-    const logoUrl = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/logo.png`;
-    const holder = document.createElement('div');
-    holder.innerHTML = bookHtml(model, { period: period.id, labels: this.labels, logoUrl }).join('');
-    const pages = Array.from(holder.children) as HTMLElement[];
+    try {
+      const model = buildBookModel(
+        {
+          id: period.id,
+          sections: period.sections.map((section) => ({ id: section.id, name: section.name })),
+          artworks: period.artworks,
+          preface: period.preface,
+          counts: period.counts,
+        },
+        lang,
+        this.labels.preface,
+      );
+      this.model = model;
+      const logoUrl = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/logo.png`;
+      const holder = document.createElement('div');
+      holder.innerHTML = bookHtml(model, { period: period.id, labels: this.labels, logoUrl }).join('');
+      const pages = Array.from(holder.children) as HTMLElement[];
 
-    const { PageFlip } = await import('page-flip/dist/js/page-flip.module.js');
-    if (generation !== this.generation || !this.isOpen) return;
+      const { PageFlip } = await import('page-flip/dist/js/page-flip.module.js');
+      if (generation !== this.generation || !this.isOpen) return;
 
-    const book = document.createElement('div');
-    book.className = 'book is-fresh';
-    this.stage.replaceChildren(book);
-    const flip = new PageFlip(book, {
-      width: 440,
-      height: 600,
-      size: 'stretch',
-      minWidth: 260,
-      maxWidth: 640,
-      minHeight: 354,
-      maxHeight: 873,
-      showCover: true,
-      usePortrait: true,
-      mobileScrollSupport: false,
-      maxShadowOpacity: 0.45,
-      flippingTime: this.reduceMotion ? 1 : FLIP_TIME,
-      showPageCorners: !this.reduceMotion,
-      swipeDistance: 30,
-    });
-    this.flip = flip;
-    flip.loadFromHTML(pages);
-    flip.on('flip', () => this.onFlip());
-    flip.on('changeOrientation', () => this.refresh());
-    flip.on('changeState', (event) => this.onState(event.data));
-    this.refresh();
-    requestAnimationFrame(() => requestAnimationFrame(() => book.classList.remove('is-fresh')));
-    this.stage.focus({ preventScroll: true });
+      const book = document.createElement('div');
+      book.className = 'book is-fresh';
+      this.stage.replaceChildren(book);
+      const flip = new PageFlip(book, {
+        width: 440,
+        height: 600,
+        size: 'stretch',
+        minWidth: 260,
+        maxWidth: 640,
+        minHeight: 354,
+        maxHeight: 873,
+        showCover: true,
+        usePortrait: true,
+        mobileScrollSupport: false,
+        maxShadowOpacity: 0.45,
+        flippingTime: this.reduceMotion ? 1 : FLIP_TIME,
+        showPageCorners: !this.reduceMotion,
+        swipeDistance: 30,
+      });
+      this.flip = flip;
+      flip.loadFromHTML(pages);
+      flip.on('flip', () => this.onFlip());
+      flip.on('changeOrientation', () => this.refresh());
+      flip.on('changeState', (event) => this.onState(event.data));
+      this.refresh();
+      requestAnimationFrame(() => requestAnimationFrame(() => book.classList.remove('is-fresh')));
+      this.stage.focus({ preventScroll: true });
+    } catch (error) {
+      console.error('Livre : ouverture impossible', error);
+      this.close();
+    }
   }
 
   close(byEscape = false): void {

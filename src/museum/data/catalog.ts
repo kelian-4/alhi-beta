@@ -14,7 +14,6 @@ export interface MuseumPeriod {
 
 export interface MuseumHall {
   paintings: Artwork[];
-  mural: Artwork | null;
   fresco: Artwork | null;
   lecterns: Artwork[];
   modelsBase: string;
@@ -35,7 +34,6 @@ export function readCatalog(): MuseumCatalog {
     art: Array.isArray(data.art) ? data.art : [],
     hall: {
       paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [],
-      mural: data.hall?.mural ?? null,
       fresco: data.hall?.fresco ?? null,
       lecterns: Array.isArray(data.hall?.lecterns) ? data.hall.lecterns : [],
       modelsBase: data.hall?.modelsBase ?? '',

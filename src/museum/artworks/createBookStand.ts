@@ -1,17 +1,32 @@
 import * as THREE from 'three';
 import type { PlacedLectern } from '../rooms/hallPlan';
 import { createTextureCanvas } from '../utils/textureCanvas';
-import { LECTERN_BASE, LECTERN_CAP, LECTERN_COLLIDER_HEIGHT, lecternParts } from './lecternParts';
+import { markShared } from './createArtwork';
+import { LECTERN_BASE, LECTERN_CAP, LECTERN_COLLIDER_HEIGHT } from './lecternParts';
 
 export const BOOK_TOP = LECTERN_BASE.height + LECTERN_CAP.height;
-export const BOOK_WIDTH = 0.56;
-export const BOOK_YAW = 0.18;
+export const BOOK_WIDTH = 0.6;
+export const BOOK_YAW = 0;
+const FOOT = { width: 0.58, depth: 0.48, height: 0.06 };
 const PLAQUE = { width: 0.36, height: 0.15, y: 0.6 };
 const HIT = { width: 0.72, height: 0.34, depth: 0.58 };
 
 export function periodOfBook(bookId: string): string {
   const cut = bookId.lastIndexOf('/');
   return cut < 0 ? bookId : bookId.slice(0, cut);
+}
+
+let shared: { plinth: THREE.Material; trim: THREE.Material; body: THREE.BufferGeometry; cap: THREE.BufferGeometry; foot: THREE.BufferGeometry } | null = null;
+
+function standParts() {
+  shared ??= {
+    plinth: markShared(new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.75 })),
+    trim: markShared(new THREE.MeshStandardMaterial({ color: 0xc9a45a, roughness: 0.45, metalness: 0.3 })),
+    body: markShared(new THREE.BoxGeometry(LECTERN_BASE.width, LECTERN_BASE.height - FOOT.height, LECTERN_BASE.depth).translate(0, FOOT.height + (LECTERN_BASE.height - FOOT.height) / 2, 0)),
+    cap: markShared(new THREE.BoxGeometry(LECTERN_CAP.width, LECTERN_CAP.height, LECTERN_CAP.depth).translate(0, LECTERN_BASE.height + LECTERN_CAP.height / 2, 0)),
+    foot: markShared(new THREE.BoxGeometry(FOOT.width, FOOT.height, FOOT.depth).translate(0, FOOT.height / 2, 0)),
+  };
+  return shared;
 }
 
 function plaqueTexture(period: string): THREE.CanvasTexture {
@@ -38,7 +53,7 @@ function plaqueTexture(period: string): THREE.CanvasTexture {
 }
 
 export function createBookStand(placed: PlacedLectern): { root: THREE.Group; collider: THREE.Box3 } {
-  const parts = lecternParts();
+  const parts = standParts();
   const period = periodOfBook(placed.artwork.id);
 
   const root = new THREE.Group();
@@ -46,7 +61,7 @@ export function createBookStand(placed: PlacedLectern): { root: THREE.Group; col
   root.position.set(placed.x, 0, placed.z);
   root.rotation.y = placed.rotY;
   root.userData.bookPeriod = period;
-  root.add(new THREE.Mesh(parts.baseGeometry, parts.wood), new THREE.Mesh(parts.capGeometry, parts.wood));
+  root.add(new THREE.Mesh(parts.body, parts.plinth), new THREE.Mesh(parts.foot, parts.trim), new THREE.Mesh(parts.cap, parts.trim));
 
   const own = new THREE.Group();
   own.name = 'book-own';

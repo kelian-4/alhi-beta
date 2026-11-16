@@ -12,10 +12,9 @@ export const FRAME_BOX = {
   portrait: { width: 0.42, height: 0.52 },
   group: { width: 1.5, height: 1 },
   hall: { width: 1.7, height: 1.1 },
-  mural: { width: 5.2, height: 2.8 },
   fresco: { width: 6.4, height: 3.4 },
 };
-const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2, mural: 3 / 2, fresco: 5 / 2 };
+const FALLBACK_RATIO = { portrait: 3 / 4, group: 3 / 2, hall: 3 / 2, fresco: 5 / 2 };
 export const OUTSIDE_FILE = "prairie.webp";
 export const FRESCO_CAPACITY = 24;
 export const CONTRIBUTORS_FILE = path.join(PROJECT_ROOT, "src", "data", "contributors.json");
@@ -93,15 +92,6 @@ export const BRAND_PAINTINGS = [
     description: {
       fr: "La mémoire académique et humaine de nos promotions.",
       en: "The academic and human memory of our classes.",
-    },
-  },
-  {
-    file: "institution.webp",
-    title: { fr: "Bâtir l'excellence et le leadership en Afrique", en: "Building excellence and leadership in Africa" },
-    author: { fr: "L'institution et sa vocation", en: "The institution and its mission" },
-    description: {
-      fr: "Statue de marbre observant l'horizon à la longue-vue.",
-      en: "A marble statue gazing at the horizon through a spyglass.",
     },
   },
   {
@@ -317,12 +307,6 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
   if (names.length > FRESCO_CAPACITY) {
     console.warn(`La fresque des contributeurs est prevue pour ${FRESCO_CAPACITY} noms au plus : ${names.length} dans ${path.relative(PROJECT_ROOT, contributorsFile)}, des noms risquent de ne pas tenir.`);
   }
-  const pick = BRAND_PAINTINGS.findIndex((brand) => brand.file === "institution.webp");
-  const muralBrand = BRAND_PAINTINGS[pick >= 0 ? pick : 0];
-  const muralSource = paintings.find((p) => p.image.endsWith(muralBrand.file));
-  const muralSize = fitBox("mural", await imageSize(brandDir, muralBrand.file));
-  const mural = { ...muralSource, id: `${muralSource.id}@mural`, ...muralSize };
-  const rest = paintings.filter((p) => p !== muralSource);
   const fresco = {
     id: "hall/fresque-contributeurs",
     texts: {
@@ -335,8 +319,7 @@ export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT
     ...fitBox("fresco", null),
   };
   return {
-    paintings: rest,
-    mural,
+    paintings,
     fresco,
     lecterns,
     modelsBase: `${base}/models`,

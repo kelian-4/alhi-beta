@@ -9,13 +9,14 @@ export const HALL_MIN_WIDTH = 16;
 export const HALL_MIN_DEPTH = 12;
 export const HALL_MARGIN = 4.8;
 export const EXTERIOR_ID = 'exterieur';
+export const LIBRARY_ID = 'bibliotheque';
 export const EXTERIOR_MARGIN = 1.2;
 const SPAWN_DISTANCE = 2.2;
 
 export interface HallInput {
   doors: readonly { id: string; label: string }[];
   paintings: readonly Artwork[];
-  mural?: Artwork;
+  library?: { id: string; label: string };
   fresco?: Artwork;
   lecterns: readonly Artwork[];
   footprint(artwork: Artwork): number;
@@ -38,6 +39,7 @@ export interface HallDef {
   decor: DecorItem[];
   lecterns: PlacedLectern[];
   outside: boolean;
+  library: boolean;
 }
 
 export interface HallSpawn {
@@ -73,11 +75,10 @@ export function planHall(input: HallInput): HallDef {
     heights.set(artwork, center);
     return artwork;
   };
-  const mural = single(input.mural);
   const fresco = single(input.fresco);
 
   const width = Math.max(HALL_MIN_WIDTH, doors.length * spacing + HALL_MARGIN, 2 * Math.max(needed(left), needed(right)) + exteriorGap);
-  const depth = Math.max(HALL_MIN_DEPTH, mural ? needed([mural]) : 0, fresco ? needed([fresco]) : 0);
+  const depth = Math.max(HALL_MIN_DEPTH, fresco ? needed([fresco]) : 0);
 
   const placed: PlacedArtwork[] = [];
   const spread = (list: readonly Artwork[], from: number, to: number) => {
@@ -96,7 +97,6 @@ export function planHall(input: HallInput): HallDef {
     if (!artwork) return;
     placed.push({ artwork, wall, position: -input.footprint(artwork) / 2 + input.extent(artwork).left, centerHeight: heights.get(artwork)! });
   };
-  centered(mural, 'ovest');
   centered(fresco, 'est');
 
   const openings: Opening[] = doors.map(({ id }, index) => ({
@@ -106,7 +106,11 @@ export function planHall(input: HallInput): HallDef {
     leaf: true,
   }));
   openings.push({ id: EXTERIOR_ID, wall: 'sud', offset: 0, glass: true });
-  const labels = Object.fromEntries(doors.map(({ id, label }) => [id, label]));
+  const labels: Record<string, string> = Object.fromEntries(doors.map(({ id, label }) => [id, label]));
+  if (input.library) {
+    openings.push({ id: input.library.id, wall: 'ovest', offset: 0 });
+    labels[input.library.id] = input.library.label;
+  }
   const artWalls = (['sud', 'ovest', 'est'] as const).filter((wall) => placed.some((item) => item.wall === wall));
 
   const bounds = { west: -width / 2, east: width / 2, south: depth / 2, north: -depth / 2 };
@@ -121,6 +125,7 @@ export function planHall(input: HallInput): HallDef {
     decor: planDecor({ bounds, openings, artWalls, barrierDistance: input.barrierDistance, doorWidth, obstacles }),
     lecterns,
     outside: true,
+    library: Boolean(input.library),
   };
 }
 

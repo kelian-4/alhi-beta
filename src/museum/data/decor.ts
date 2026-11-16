@@ -60,7 +60,6 @@ export const DECOR: Record<string, DecorModel> = {
   'sculpture-sphinx': { file: 'sculpture-sphinx.glb', height: 0.9, halfX: 0.56, halfZ: 0.35, yaw: 0, statue: true, plinth: stand(0.7) },
   'sculpture-hibou': { file: 'sculpture-hibou.glb', height: 0.8, halfX: 0.8, halfZ: 0.85, yaw: 0, statue: true, plinth: stand(0.7) },
   'sculpture-lama': { file: 'sculpture-lama.glb', height: 0.9, halfX: 0.35, halfZ: 0.47, yaw: 0, statue: true, plinth: stand(0.7) },
-  'sculpture-tortue': { file: 'sculpture-tortue.glb', height: 0.9, halfX: 0.76, halfZ: 0.4, yaw: 0, statue: true, plinth: stand(0.7) },
   'sculpture-kangourou': { file: 'sculpture-kangourou.glb', height: 0.9, halfX: 0.53, halfZ: 0.45, yaw: 0, statue: true, plinth: stand(0.7) },
   banquette: { file: 'banquette.glb', height: 0.55, halfX: 0.78, halfZ: 0.3, yaw: 0 },
   tabouret: { file: 'tabouret.glb', height: 0.5, halfX: 0.26, halfZ: 0.26, yaw: 0 },
@@ -123,7 +122,6 @@ export const CORNER_POOL: readonly string[] = [
   'sculpture-sphinx',
   'sculpture-hibou',
   'sculpture-lama',
-  'sculpture-tortue',
   'sculpture-kangourou',
 ];
 
@@ -146,7 +144,6 @@ export const CENTER_POOL: readonly string[] = [
   'sculpture-sphinx',
   'sculpture-hibou',
   'sculpture-lama',
-  'sculpture-tortue',
   'sculpture-kangourou',
   'statue-ra',
   'buste-anubis',

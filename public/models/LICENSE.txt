@@ -14,7 +14,7 @@ table-basse, tambour, cloche, suspension-lanterne, barre-lumineuse, guirlande-mu
 guirlande-lumineuse : projet Christmas, Polygonal Mind
 pot-tour : projet Towers, Polygonal Mind
 arbre-petit, arbre-moyen, arbre-grand, buisson-rond, buisson-long, fontaine, cloture : projet MomusPark, Polygonal Mind (decor du parvis)
-sculpture-girafe, sculpture-paon, sculpture-ours, sculpture-cheval, sculpture-pingouin, sculpture-poussin, sculpture-lion, sculpture-raptor, sculpture-sphinx, sculpture-hibou, sculpture-lama, sculpture-tortue, sculpture-kangourou : projet XYZ, Polygonal Mind
+sculpture-girafe, sculpture-paon, sculpture-ours, sculpture-cheval, sculpture-pingouin, sculpture-poussin, sculpture-lion, sculpture-raptor, sculpture-sphinx, sculpture-hibou, sculpture-lama, sculpture-kangourou : projet XYZ, Polygonal Mind
 
 Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind
 Origine : https://github.com/PolygonalMind/initiative-opensource-release
