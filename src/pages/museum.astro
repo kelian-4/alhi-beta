@@ -9,6 +9,7 @@ const museumData = JSON.stringify(catalog).replace(/</g, "\\u003c");
 
 <Layout title="Musée des promotions" protected={true} hideNav={true} fullBleed={true} hideFooter={true}>
   <div id="app"></div>
+  <a class="museum-exit" href={`${base}/accueil`}>← Quitter la visite</a>
 
   <div class="museum-fallback" id="museum-fallback" hidden>
     <p>Votre navigateur ne peut pas afficher le musée en 3D.</p>
@@ -25,6 +26,23 @@ const museumData = JSON.stringify(catalog).replace(/</g, "\\u003c");
 </Layout>
 
 <style>
+  .museum-exit {
+    position: fixed;
+    z-index: 20;
+    top: calc(0.8rem + env(safe-area-inset-top));
+    left: calc(0.8rem + env(safe-area-inset-left));
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(26, 16, 10, 0.75);
+    border: 1px solid rgba(217, 183, 110, 0.5);
+    color: #f7f1e0;
+    font: 600 0.72rem/1 var(--font-main);
+    letter-spacing: 0.04em;
+    text-decoration: none;
+  }
+  .museum-exit:hover {
+    background: rgba(173, 35, 58, 0.92);
+  }
   .museum-fallback {
     position: fixed;
     inset: 0;

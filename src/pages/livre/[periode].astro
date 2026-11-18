@@ -1,0 +1,27 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { loadPeriods } from "../../lib/data.mjs";
+import { buildPeriodCatalog } from "../../lib/museum-data.mjs";
+
+export function getStaticPaths() {
+  return loadPeriods().map((periode) => ({ params: { periode } }));
+}
+
+const { periode } = Astro.params;
+const base = import.meta.env.BASE_URL;
+const period = await buildPeriodCatalog(periode, { base });
+const periodJson = JSON.stringify(period).replace(/</g, "\\u003c");
+---
+
+<Layout title={`Livre ${periode}`} protected={true} hideNav={true} fullBleed={true} hideFooter={true}>
+  <div id="app" data-base={base}></div>
+  <noscript>
+    <p style="padding: 2rem; text-align: center;">
+      Le livre demande JavaScript. <a href={`${base}/promo/${periode}`}>Voir la liste de la promotion</a>.
+    </p>
+  </noscript>
+  <script id="livre-data" type="application/json" is:inline set:html={periodJson}></script>
+  <script>
+    import "../../museum/book/standalone.ts";
+  </script>
+</Layout>

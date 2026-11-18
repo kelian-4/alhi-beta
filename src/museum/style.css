@@ -1023,16 +1023,22 @@ body {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-#app .book-overlay .book-close,
+#app .book-overlay .book-top,
 #app .book-overlay .book-search,
 #app .book-overlay .book-controls { position: absolute; z-index: 6; }
-#app .book-overlay .book-close {
+#app .book-overlay .book-top {
   top: calc(1rem + env(safe-area-inset-top)); left: calc(1rem + env(safe-area-inset-left));
-  padding: 0.5rem 1rem; border-radius: 999px; cursor: pointer;
+  display: flex; flex-wrap: wrap; gap: 0.5rem;
+}
+#app .book-overlay .book-close,
+#app .book-overlay .book-link {
+  padding: 0.5rem 1rem; border-radius: 999px; cursor: pointer; text-decoration: none;
   font: inherit; font-size: 0.74rem; letter-spacing: 0.05em; color: #f7f1e0;
   background: rgb(26 16 10 / 0.8); border: 1px solid rgb(217 183 110 / 0.5);
 }
-#app .book-overlay .book-close:hover { background: rgb(173 35 58 / 0.92); }
+#app .book-overlay .book-close:hover,
+#app .book-overlay .book-link:hover { background: rgb(173 35 58 / 0.92); }
+#app .book-overlay.is-standalone { position: fixed; }
 #app .book-overlay .book-search {
   top: calc(1rem + env(safe-area-inset-top)); right: calc(1rem + env(safe-area-inset-right));
   width: min(280px, calc(100% - 14rem));
@@ -1076,6 +1082,7 @@ body {
   #app .book-overlay .book-nav { padding: 0.55rem 0.85rem; }
   #app .book-overlay .book-indicator { min-width: 6.5rem; font-size: 0.7rem; }
   #app .book-overlay .book-search { width: calc(100% - 9rem); }
+  #app .book-overlay.is-standalone .book-search { top: calc(3.6rem + env(safe-area-inset-top)); left: calc(1rem + env(safe-area-inset-left)); right: calc(1rem + env(safe-area-inset-right)); width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   #app .book-overlay .book-stage::before,

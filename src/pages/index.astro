@@ -36,14 +36,14 @@ const base = import.meta.env.BASE_URL;
     var errorEl = document.getElementById("login-error");
 
     if (window.sessionStorage.getItem("ali_archive_auth") === "true") {
-      window.location.href = base + "/museum";
+      window.location.href = base + "/accueil";
     }
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (input.value === FAKE_PASSWORD) {
         window.sessionStorage.setItem("ali_archive_auth", "true");
-        window.location.href = base + "/museum";
+        window.location.href = base + "/accueil";
       } else {
         errorEl.textContent = "Mot de passe incorrect.";
         input.value = "";

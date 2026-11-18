@@ -7,7 +7,7 @@ interface Props {
   fullBleed?: boolean;
   hideFooter?: boolean;
   hideNav?: boolean;
-  navActive?: "museum" | "cours" | null;
+  navActive?: "accueil" | "museum" | "cours" | null;
 }
 
 const {
@@ -47,12 +47,13 @@ const base = import.meta.env.BASE_URL;
     {
       isProtected && !hideNav && (
         <div class="nav">
-          <a href={`${base}/museum`} aria-label="Archive ALI - accueil">
+          <a href={`${base}/accueil`} aria-label="Archive ALI - accueil">
             <img src={`${base}/logo.png`} alt="Africa Leadership Higher Institute" />
           </a>
           <nav aria-label="Navigation principale">
-            <a href={`${base}/museum`} class={navActive === "museum" ? "active" : ""}>Musée</a>
+            <a href={`${base}/accueil`} class={navActive === "accueil" ? "active" : ""}>Accueil</a>
             <a href={`${base}/cours`} class={navActive === "cours" ? "active" : ""}>Cours</a>
+            <a href={`${base}/museum`} class={navActive === "museum" ? "active" : ""}>Visite 3D</a>
           </nav>
           <a class="out" href={`${base}/`} id="logout-link">Quitter</a>
         </div>
@@ -78,8 +79,9 @@ const base = import.meta.env.BASE_URL;
         <div class="footer-top">
           <div class="footer-brand">Archive de l'African Leadership Institute</div>
           <div class="footer-links">
-            <a href={`${base}/museum`}>Explorer les Promotions</a>
-            <a href={`${base}/cours`}>Consulter les Cours</a>
+            <a href={`${base}/accueil`}>Promotions</a>
+            <a href={`${base}/cours`}>Cours</a>
+            <a href={`${base}/museum`}>Visite virtuelle</a>
           </div>
         </div>
         <div class="footer-fine">© 2026 African Leadership Institute — Tous droits réservés. Projet "Archive".</div>

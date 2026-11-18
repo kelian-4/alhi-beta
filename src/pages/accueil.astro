@@ -1,0 +1,102 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { loadPeriods, loadPeriodData } from "../lib/data.mjs";
+import { buildSearchIndex } from "../lib/people-index.mjs";
+
+const base = import.meta.env.BASE_URL;
+const loaded = loadPeriods().map((id) => ({ id, data: loadPeriodData(id) }));
+const index = buildSearchIndex(loaded);
+const indexJson = JSON.stringify(index).replace(/</g, "\\u003c");
+const cards = loaded
+  .map(({ id, data }) => ({
+    id,
+    students: data.filiereGroups.reduce((total, group) => total + group.students.length, 0),
+    filieres: data.filiereGroups.length,
+    admins: data.admins.length,
+    courses: data.courses.length,
+  }))
+  .reverse();
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+---
+
+<Layout title="Accueil" protected={true} navActive="accueil">
+  <section class="home-hero">
+    <h1>Archive ALI</h1>
+    <p>Les promotions de l'Africa Leadership Higher Institute : étudiants, direction et cours.</p>
+    <form class="site-search" role="search" id="home-search-form">
+      <label for="home-search">Rechercher une personne</label>
+      <input id="home-search" type="search" placeholder="Un nom, une filière, un poste…" autocomplete="off" />
+      <ul id="home-results" class="search-results" hidden></ul>
+      <p id="home-state" class="search-state" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <h2 class="section-title" id="promotions">Promotions</h2>
+  <div class="promo-cards">
+    {
+      cards.map((card) => (
+        <article class="promo-card">
+          <h3>{card.id}</h3>
+          <p>
+            {plural(card.students, "étudiant", "étudiants")} · {plural(card.filieres, "filière", "filières")}
+            <br />
+            {plural(card.admins, "membre de la direction", "membres de la direction")} · {plural(card.courses, "cours", "cours")}
+          </p>
+          <div class="promo-actions">
+            <a class="btn" href={`${base}/livre/${card.id}`}>Ouvrir le livre</a>
+            <a class="btn-link" href={`${base}/promo/${card.id}`}>Voir la liste</a>
+          </div>
+        </article>
+      ))
+    }
+    {cards.length === 0 && <p class="cours-empty">Aucune promotion enregistrée pour le moment.</p>}
+  </div>
+
+  <div class="home-more">
+    <a class="home-more-card" href={`${base}/cours`}>
+      <strong>Cours</strong>
+      <span>Intitulés et supports par filière</span>
+    </a>
+    <a class="home-more-card" href={`${base}/museum`}>
+      <strong>Visite virtuelle 3D</strong>
+      <span>Une visite en salles, plutôt sur ordinateur</span>
+    </a>
+  </div>
+
+  <script id="people-index" type="application/json" is:inline set:html={indexJson}></script>
+  <script define:vars={{ base }}>
+    window.__aliBase = base;
+  </script>
+  <script>
+    import { searchIndex } from "../lib/people-index.mjs";
+
+    const index = JSON.parse(document.getElementById("people-index").textContent);
+    const base = window.__aliBase;
+    const input = document.getElementById("home-search");
+    const list = document.getElementById("home-results");
+    const state = document.getElementById("home-state");
+    document.getElementById("home-search-form").addEventListener("submit", (event) => event.preventDefault());
+
+    input.addEventListener("input", () => {
+      const query = input.value;
+      const found = searchIndex(index, query);
+      list.replaceChildren(
+        ...found.map((entry) => {
+          const item = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = `${base}/promo/${entry.p}#${entry.a}`;
+          const name = document.createElement("strong");
+          name.textContent = entry.n;
+          const detail = document.createElement("span");
+          detail.textContent = [entry.d, entry.p].filter(Boolean).join(" · ");
+          link.append(name, detail);
+          item.append(link);
+          return item;
+        }),
+      );
+      list.hidden = found.length === 0;
+      state.textContent =
+        query.trim().length < 2 ? "" : found.length === 0 ? "Aucun résultat." : `${found.length} résultat${found.length > 1 ? "s" : ""}.`;
+    });
+  </script>
+</Layout>

@@ -10,8 +10,16 @@ type PageFlipInstance = InstanceType<(typeof import('page-flip/dist/js/page-flip
 const FLIP_TIME = 900;
 const HIGHLIGHT_TIME = 3200;
 
+export interface BookOptions {
+  standalone?: boolean;
+  closeLabel?: string;
+  onClose?: () => void;
+  links?: readonly { label: string; href: string }[];
+}
+
 export class BookOverlay {
-  private readonly controls: PlayerControls;
+  private readonly controls: PlayerControls | null;
+  private readonly options: BookOptions;
   private readonly root: HTMLElement;
   private readonly stage: HTMLElement;
   private readonly closeButton: HTMLButtonElement;
@@ -28,16 +36,17 @@ export class BookOverlay {
   private highlightTimer = 0;
   private generation = 0;
 
-  constructor(parent: HTMLElement, controls: PlayerControls) {
+  constructor(parent: HTMLElement, controls: PlayerControls | null, options: BookOptions = {}) {
     this.controls = controls;
+    this.options = options;
     this.root = document.createElement('div');
-    this.root.className = 'book-overlay';
+    this.root.className = options.standalone ? 'book-overlay is-standalone' : 'book-overlay';
     this.root.hidden = true;
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
     this.root.innerHTML = `
       <div class="book-stage" tabindex="-1"></div>
-      <button type="button" class="book-close"></button>
+      <div class="book-top"><button type="button" class="book-close"></button></div>
       <div class="book-search">
         <label class="book-sr" for="book-search-input"></label>
         <input id="book-search-input" type="search" autocomplete="off">
@@ -58,7 +67,14 @@ export class BookOverlay {
     this.results = find<HTMLUListElement>('.book-results');
     parent.append(this.root);
 
-    this.closeButton.addEventListener('click', () => this.close());
+    this.closeButton.addEventListener('click', () => this.dismiss());
+    for (const link of options.links ?? []) {
+      const anchor = document.createElement('a');
+      anchor.className = 'book-link';
+      anchor.href = link.href;
+      anchor.textContent = link.label;
+      this.root.querySelector('.book-top')!.append(anchor);
+    }
     this.prevButton.addEventListener('click', () => this.flip?.flipPrev());
     this.nextButton.addEventListener('click', () => this.flip?.flipNext());
     this.stage.addEventListener('click', this.onStageClick);
@@ -79,11 +95,13 @@ export class BookOverlay {
     const lang = language();
     this.labels = t().book;
     const generation = ++this.generation;
-    this.controls.enabled = false;
-    this.controls.unlock();
+    if (this.controls) {
+      this.controls.enabled = false;
+      this.controls.unlock();
+    }
     this.root.setAttribute('aria-label', this.labels.dialog(period.id));
-    this.closeButton.textContent = this.labels.close;
-    this.closeButton.setAttribute('aria-label', this.labels.closeLabel);
+    this.closeButton.textContent = this.options.closeLabel ?? this.labels.close;
+    this.closeButton.setAttribute('aria-label', this.options.closeLabel ?? this.labels.closeLabel);
     this.root.querySelector('label')!.textContent = this.labels.searchLabel;
     this.searchInput.placeholder = this.labels.searchPlaceholder;
     this.searchInput.value = '';
@@ -148,6 +166,11 @@ export class BookOverlay {
     }
   }
 
+  private dismiss(byEscape = false): void {
+    if (this.options.standalone) this.options.onClose?.();
+    else this.close(byEscape);
+  }
+
   close(byEscape = false): void {
     if (!this.isOpen) return;
     this.generation++;
@@ -162,8 +185,10 @@ export class BookOverlay {
     this.stage.replaceChildren();
     this.hideResults();
     this.root.hidden = true;
-    this.controls.enabled = true;
-    this.controls.resume(byEscape);
+    if (this.controls) {
+      this.controls.enabled = true;
+      this.controls.resume(byEscape);
+    }
   }
 
   private get container(): HTMLElement | null {
@@ -277,7 +302,7 @@ export class BookOverlay {
   private readonly onSearchKey = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       event.stopPropagation();
-      if (this.results.hidden) this.close(true);
+      if (this.results.hidden) this.dismiss(true);
       else this.hideResults();
     } else if (event.key === 'Enter') {
       const first = this.model ? searchPeople(this.model.search, this.searchInput.value)[0] : undefined;
@@ -297,7 +322,7 @@ export class BookOverlay {
     if ((event.target as Element).closest('input, textarea, select')) return;
     if (event.key === 'ArrowRight') this.flip?.flipNext();
     else if (event.key === 'ArrowLeft') this.flip?.flipPrev();
-    else if (event.code === 'Escape') this.close(true);
+    else if (event.code === 'Escape') this.dismiss(true);
     else return;
     event.preventDefault();
   };
