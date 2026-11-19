@@ -392,3 +392,7 @@ document.addEventListener("keydown", (event) => {
 
 spines.forEach((tab) => tab.addEventListener("click", () => takeBook(tab)));
 returnBtn.addEventListener("click", putBack);
+
+const wanted = new URLSearchParams(window.location.search).get("promo");
+const wantedSpine = wanted ? Array.from(spines).find((tab) => tab.dataset.period === wanted) : null;
+if (wantedSpine) window.setTimeout(() => takeBook(wantedSpine), 500);

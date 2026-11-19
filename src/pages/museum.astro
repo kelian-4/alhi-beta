@@ -1,0 +1,72 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { buildMuseumCatalog } from "../lib/museum-data.mjs";
+
+const base = import.meta.env.BASE_URL;
+const catalog = await buildMuseumCatalog({ base });
+const museumData = JSON.stringify(catalog).replace(/</g, "\\u003c");
+---
+
+<Layout title="Musée des promotions" protected={true} hideNav={true} fullBleed={true} hideFooter={true}>
+  <div id="app"></div>
+  <a class="museum-exit" href={`${base}/book`}>← Quitter la visite</a>
+
+  <div class="museum-fallback" id="museum-fallback" hidden>
+    <p>Votre navigateur ne peut pas afficher le musée en 3D.</p>
+    <p class="museum-fallback-links">
+      {catalog.periods.map((period) => <a href={`${base}/promo/${period.id}`}>{period.label}</a>)}
+      <a href={`${base}/cours`}>Cours</a>
+    </p>
+  </div>
+
+  <script id="museum-data" type="application/json" is:inline set:html={museumData}></script>
+  <script>
+    import "../museum/main.ts";
+  </script>
+</Layout>
+
+<style>
+  .museum-exit {
+    position: fixed;
+    z-index: 20;
+    top: calc(0.8rem + env(safe-area-inset-top));
+    left: calc(0.8rem + env(safe-area-inset-left));
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(26, 16, 10, 0.75);
+    border: 1px solid rgba(217, 183, 110, 0.5);
+    color: #f7f1e0;
+    font: 600 0.72rem/1 var(--font-main);
+    letter-spacing: 0.04em;
+    text-decoration: none;
+  }
+  .museum-exit:hover {
+    background: rgba(173, 35, 58, 0.92);
+  }
+  .museum-fallback {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 1rem;
+    background: var(--color-bg);
+    text-align: center;
+    font-family: var(--font-main);
+  }
+  .museum-fallback[hidden] {
+    display: none;
+  }
+  .museum-fallback a {
+    color: var(--color-red);
+  }
+  .museum-fallback-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1rem;
+  }
+</style>

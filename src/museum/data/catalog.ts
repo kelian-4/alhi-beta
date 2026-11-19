@@ -1,0 +1,40 @@
+import type { Artwork } from '../artworks/artworksData';
+import type { Section } from './sections';
+
+export interface MuseumPeriod {
+  id: string;
+  label: string;
+  sections: Section[];
+  artworks: Artwork[];
+  book: Artwork;
+}
+
+export interface MuseumHall {
+  paintings: Artwork[];
+  fresco: Artwork | null;
+  lecterns: Artwork[];
+  modelsBase: string;
+  outsideUrl: string;
+}
+
+export interface MuseumCatalog {
+  periods: MuseumPeriod[];
+  art: Artwork[];
+  hall: MuseumHall;
+}
+
+export function readCatalog(): MuseumCatalog {
+  const element = document.getElementById('museum-data');
+  const data = element ? (JSON.parse(element.textContent ?? '{}') as Partial<MuseumCatalog>) : {};
+  return {
+    periods: Array.isArray(data.periods) ? data.periods : [],
+    art: Array.isArray(data.art) ? data.art : [],
+    hall: {
+      paintings: Array.isArray(data.hall?.paintings) ? data.hall.paintings : [],
+      fresco: data.hall?.fresco ?? null,
+      lecterns: Array.isArray(data.hall?.lecterns) ? data.hall.lecterns : [],
+      modelsBase: data.hall?.modelsBase ?? '',
+      outsideUrl: data.hall?.outsideUrl ?? '',
+    },
+  };
+}

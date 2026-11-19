@@ -1,0 +1,24 @@
+Modeles 3D du musee
+
+buste-anubis, buste-bastet, jarre : projet Tomb Chaser, Polygonal Mind
+colonne, banc-pierre : projet CA World, Polygonal Mind
+banc-bois, monstera : projet Transit, Polygonal Mind
+canape, topiaire, lampadaire : projet Avatar Show, Polygonal Mind
+amphore, vase-gris, vase-vert, plante : projet Crystal Crossroads, Polygonal Mind
+livre : projet Avatar Show (Book), Polygonal Mind
+jarre-grecque, obelisque, colonne-temple, statue-ra, palmier : projet Tomb Chaser 1, Polygonal Mind
+colonne-fine, pot-fleuri, vase-brise, cristaux : projet Crystal Crossroads, Polygonal Mind
+pot-plante, jardiniere, tabouret, banquette, etagere-basse, etagere-haute, lustre : projet CA World, Polygonal Mind
+fauteuil, chaise-longue, chaise-spectateur, table-ronde, bananier, applique : projet Avatar Show, Polygonal Mind
+table-basse, tambour, cloche, suspension-lanterne, barre-lumineuse, guirlande-murale : projet Lunar Year, Polygonal Mind
+guirlande-lumineuse : projet Christmas, Polygonal Mind
+pot-tour : projet Towers, Polygonal Mind
+arbre-petit, arbre-moyen, arbre-grand, buisson-rond, buisson-long, fontaine, cloture : projet MomusPark, Polygonal Mind (decor du parvis)
+sculpture-girafe, sculpture-paon, sculpture-ours, sculpture-cheval, sculpture-pingouin, sculpture-poussin, sculpture-lion, sculpture-raptor, sculpture-sphinx, sculpture-hibou, sculpture-lama, sculpture-kangourou : projet XYZ, Polygonal Mind
+
+Source : https://github.com/ToxSam/cc0-models-Polygonal-Mind
+Origine : https://github.com/PolygonalMind/initiative-opensource-release
+Licence : CC0 1.0 Universel (domaine public)
+          https://creativecommons.org/publicdomain/zero/1.0/
+
+Modifications : retrait des maillages de collision, textures recompressees en WebP (384 px pour les premiers modeles, 256 px pour les autres, 512 px pour le livre).
