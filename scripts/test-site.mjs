@@ -61,6 +61,10 @@ const codeOf = (files) => files.map((f) => fs.readFileSync(f, "utf8")).join("\n"
   }
   const js = codeOf(scriptFiles(book));
   assert.ok(/URLSearchParams/.test(js) && /promo/.test(js), "lien direct ?promo=<période> pour prendre un livre");
+  assert.ok(/import\(["']\.\/shelf3d\.[^"']+\.js["']\)/.test(js), "la couche 3D de l'étagère est un fichier chargé après coup");
+  const lazy = [...js.matchAll(/import\(["'](\.\/shelf3d\.[^"']+\.js)["']\)/g)].map((m) => m[1]);
+  const chunkCode = fs.readFileSync(path.join(dist, "_astro", lazy[0].replace("./", "")), "utf8");
+  assert.ok(/import\s*["']\.\/[^"']+\.js["']|from\s*["']\.\/[^"']+\.js["']/.test(chunkCode), "le chunk 3D est bien un module séparé");
   ok("étagère : un dos de livre et un livre par promotion, lien direct ?promo=");
 }
 

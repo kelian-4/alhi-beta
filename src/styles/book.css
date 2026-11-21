@@ -323,3 +323,15 @@
   .book-spine { transition: none; }
   .lib-room, .lib-desk, .library[data-mode="taking"] .lib-room, .library[data-mode="reading"] .lib-room, .library[data-mode="taking"] .lib-desk, .library[data-mode="reading"] .lib-desk { transition-duration: 0.01s; transition-delay: 0s; }
 }
+
+.lib-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 0.7s ease; }
+.library[data-gl="on"] .lib-gl { opacity: 1; }
+.library[data-gl="on"] .lib-case { background: none; box-shadow: none; }
+.library[data-gl="on"] .lib-books { background: none; box-shadow: none; }
+.library[data-gl="on"] .lib-plank { background: none; box-shadow: none; }
+.library[data-gl="on"] .lib-filler { background: none; box-shadow: none; }
+.library[data-gl="on"] .lib-filler::before, .library[data-gl="on"] .lib-filler::after { display: none; }
+.library[data-gl="on"] .book-spine:not(.fly-face) { background: none; box-shadow: none; color: transparent; }
+.library[data-gl="on"] .book-spine:not(.fly-face) > * { opacity: 0; }
+.library[data-gl="on"] .book-spine:not(.fly-face):hover, .library[data-gl="on"] .book-spine:not(.fly-face):focus-visible { transform: none; filter: none; }
+@media (prefers-reduced-motion: reduce) { .lib-gl { transition: none; } }

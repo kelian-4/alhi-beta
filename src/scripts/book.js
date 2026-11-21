@@ -264,6 +264,7 @@ async function takeBook(tab) {
   const period = tab.dataset.period;
   const spine = tab.getBoundingClientRect();
   setMode("taking");
+  library.dispatchEvent(new CustomEvent("shelf:taken", { detail: period }));
   openBook(period);
   current = { tab, period };
   await frames(3);
@@ -292,6 +293,7 @@ async function putBack() {
   setMode("returning");
   if (!reduceMotion) await fly(tab, period, target, "reverse", spine);
   tab.style.visibility = "";
+  library.dispatchEvent(new CustomEvent("shelf:returned", { detail: period }));
   closeBook();
   current = null;
   setMode("shelf");
@@ -396,3 +398,12 @@ returnBtn.addEventListener("click", putBack);
 const wanted = new URLSearchParams(window.location.search).get("promo");
 const wantedSpine = wanted ? Array.from(spines).find((tab) => tab.dataset.period === wanted) : null;
 if (wantedSpine) window.setTimeout(() => takeBook(wantedSpine), 500);
+
+const startGl = () => {
+  const room = library.querySelector(".lib-room");
+  import("./shelf3d.js")
+    .then((module) => module.enhanceShelf({ library, room }))
+    .catch((error) => console.error("Étagère 3D indisponible, étagère simple conservée", error));
+};
+if ("requestIdleCallback" in window) window.requestIdleCallback(startGl, { timeout: 2000 });
+else window.setTimeout(startGl, 600);
