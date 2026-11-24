@@ -44,7 +44,7 @@ const codeOf = (files) => files.map((f) => fs.readFileSync(f, "utf8")).join("\n"
 }
 
 {
-  const nav = (html) => ["Book", "Visite 3D", "Cours"].every((label) => html.includes(`>${label}</a>`));
+  const nav = (html) => ["Book", "Visite 3D", "Cours"].every((label) => html.includes(`>${label}</a>`)) && !html.includes("Les archives");
   for (const [name, html] of [["home", page("home")], ["book", page("book")], ["cours", page("cours")]]) {
     assert.ok(nav(html), `${name} : navigation Book, Visite 3D, Cours`);
     assert.ok(html.includes(`href="${BASE}/museum"`), `${name} : lien vers la visite 3D`);
@@ -72,9 +72,9 @@ const codeOf = (files) => files.map((f) => fs.readFileSync(f, "utf8")).join("\n"
   const museum = page("museum");
   assert.ok(new RegExp(`href="${BASE}/book"[^>]*>← Quitter la visite`).test(museum), "bouton Quitter la visite");
   const js = codeOf(scriptFiles(museum));
-  assert.ok(/\?promo=/.test(js) && /\/book/.test(js), "le livre du musée ouvre le Book sur l'étagère");
+  assert.ok(!/\?promo=/.test(js), "le musée ne contient plus de livre 3D");
   assert.ok(/WebGLRenderer/.test(js), "le musée embarque la 3D");
-  ok("musée : bouton Quitter la visite vers l'étagère, le livre 3D ouvre le Book de la promotion");
+  ok("musée : bouton Quitter la visite vers l'étagère, plus de livre 3D");
 }
 
 {

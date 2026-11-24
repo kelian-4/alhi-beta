@@ -6,11 +6,10 @@ import { artworkOf } from '../artworks/pickArtwork';
 import { t } from '../i18n/strings';
 import type { BarrierConfig } from '../scene/Barriers';
 import gsap from 'gsap';
-import { mountBook } from '../artworks/createBookStand';
 import { createLectern } from '../artworks/createLectern';
 import { OUTSIDE } from '../data/outside';
 import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
-import { buildDecor, loadModel } from '../scene/decor';
+import { buildDecor } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
 import { createLibraryScene, type LibraryScene } from '../scene/libraryScene';
@@ -22,7 +21,6 @@ import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/R
 import { shiftBranch } from './branchPlan';
 import { artSpansOf, createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
 import type { PlacedLectern } from './hallPlan';
-import { planCenterLecterns } from './lecternPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
 import { LightPool } from './LightPool';
@@ -203,9 +201,7 @@ export class RoomManager {
       : [placed.doors.previous, placed.doors.next]
           .filter((wall) => wall !== undefined)
           .map((wall) => ({ id: wall, wall, offset: 0 }));
-    const lecterns: PlacedLectern[] = hall
-      ? hall.lecterns
-      : planCenterLecterns(placed.bounds, plan.lecterns?.length ?? 0).map((spot, position) => ({ ...spot, artwork: plan.lecterns![position] }));
+    const lecterns: PlacedLectern[] = hall ? hall.lecterns : [];
     const decor = hall ? hall.decor : this.decorFor(plan, placed, openings, lecterns, memory);
     return {
       info: {
@@ -518,18 +514,10 @@ export class RoomManager {
       const { root, collider } = createLectern(placed, context);
       group.add(root);
       slot.lecternColliders.push(collider);
-      if (placed.artwork.role === 'book') void this.addBook(slot, root);
     }
     slot.lecterns = group;
     this.artworksRoot.add(group);
     this.colliders.push(...slot.lecternColliders);
-  }
-
-  private async addBook(slot: Slot, stand: THREE.Object3D): Promise<void> {
-    const generation = slot.generation;
-    const source = await loadModel(`${this.options.modelsBase}/livre.glb`, this.options.environment);
-    if (slot.generation !== generation || !slot.lecterns) return;
-    mountBook(stand, source);
   }
 
   private async addDecor(slot: Slot): Promise<void> {

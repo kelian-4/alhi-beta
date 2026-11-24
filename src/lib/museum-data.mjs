@@ -220,15 +220,7 @@ export async function buildPeriodCatalog(period, { root = getDataRoot(), base = 
     });
   }
 
-  return { id: period, label: period, sections, artworks, book: buildBook(period) };
-}
-
-export function buildBook(period) {
-  const entry = (lang) => ({
-    title: lang === "en" ? `Class of ${period}` : `Promotion ${period}`,
-    author: lang === "en" ? "The class book" : "Le livre de la promotion",
-  });
-  return { id: `${period}/livre`, texts: { fr: entry("fr"), en: entry("en") }, section: "hall", role: "book", ...LECTERN_PAGE };
+  return { id: period, label: period, sections, artworks };
 }
 
 export async function buildHallCatalog({ base = "", brandDir = path.join(PROJECT_ROOT, "public", "brand"), contributorsFile = CONTRIBUTORS_FILE } = {}) {

@@ -6,7 +6,6 @@ export interface MuseumPeriod {
   label: string;
   sections: Section[];
   artworks: Artwork[];
-  book: Artwork;
 }
 
 export interface MuseumHall {

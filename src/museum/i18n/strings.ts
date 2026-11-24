@@ -30,9 +30,6 @@ const fr = {
     open: 'Cliquez pour ouvrir la porte',
     empty: 'Cette promotion ne contient encore personne à présenter.',
   },
-  book: {
-    open: 'Cliquez pour ouvrir le livre',
-  },
   library: {
     name: 'Bibliothèque',
     soon: 'Bientôt ouverte',
@@ -112,9 +109,6 @@ const en: Strings = {
     back: '‹ Back to the hall',
     open: 'Click to open the door',
     empty: 'This class has nobody to present yet.',
-  },
-  book: {
-    open: 'Click to open the book',
   },
   library: {
     name: 'Library',

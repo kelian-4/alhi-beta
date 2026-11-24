@@ -16,7 +16,7 @@ export interface Artwork {
   width: number;
   height: number;
   source?: string;
-  role?: 'group' | 'decor' | 'book';
+  role?: 'group' | 'decor';
   page?: { center?: boolean; columns?: number };
 }
 

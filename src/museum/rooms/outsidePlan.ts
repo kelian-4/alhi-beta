@@ -9,7 +9,6 @@ export const STEP_COUNT = 3;
 export const STEP_DEPTH = 0.4;
 export const STEP_RISE = 0.16;
 export const PORCH_HALF_WIDTH = 3.4;
-export const PORCH_BEAM_BOTTOM = 4;
 export const NEAR_FIELD = 8;
 export const PLAZA_HALF_WIDTH = 9;
 export const PLAZA_START = 4.2;
@@ -64,7 +63,7 @@ function scaled(model: string, x: number, z: number, facing: { x: number; z: num
 }
 
 export function planOutside(input: OutsideInput): OutsidePlan {
-  const { bounds, doorX: x0, wallThickness, wallHeight } = input;
+  const { bounds, doorX: x0, wallThickness } = input;
   const zs = bounds.south + wallThickness;
   const items: DecorItem[] = [];
   const south = (x: number, z: number) => ({ x, z: z + 1 });
@@ -77,14 +76,11 @@ export function planOutside(input: OutsideInput): OutsidePlan {
 
   for (const side of [-1, 1]) {
     add('pot-plante', side * 1.6, 1.6, 0.9, 0);
-    add('colonne-fine', side * 2.6, 0.9, PORCH_BEAM_BOTTOM, 0);
-    add('colonne-fine', side * 2.6, 2.3, PORCH_BEAM_BOTTOM, 0);
     for (const d of [6, 10, 20]) add('lampadaire', side * 2.8, d, 3.4, PLAZA_Y);
     for (const d of [8.5, 17.5]) add('arbre-petit', side * 6.4, d, 4.5, PLAZA_Y);
     add('banc-pierre', side * 4.2, 12, 0.5, PLAZA_Y, toAxis);
     add('buisson-rond', side * 4.6, 1.5, 1.1, GRASS_Y);
     add('buisson-rond', side * 5.9, 3.2, 1.1, GRASS_Y);
-    add('colonne-fine', side * 2.7, GATE_DEPTH, 3.4, PLAZA_Y);
     for (let index = 0; index < 4; index++) add('cloture', side * (3.55 + 1.58 + index * 3.16), GATE_DEPTH, 0.9, PLAZA_Y);
   }
   add('fontaine', 0, 14, 1.5, PLAZA_Y);
@@ -103,9 +99,9 @@ export function planOutside(input: OutsideInput): OutsidePlan {
   for (let step = 0; step < STEP_COUNT; step++) {
     boxes.push(slab(`marche-${step}`, 'step', x0 - PORCH_HALF_WIDTH, x0 + PORCH_HALF_WIDTH, PLAZA_Y, -STEP_RISE * (step + 1), zs + LANDING_DEPTH + step * STEP_DEPTH, zs + LANDING_DEPTH + (step + 1) * STEP_DEPTH));
   }
-  boxes.push(slab('poutre', 'dark', x0 - 3, x0 + 3, PORCH_BEAM_BOTTOM, PORCH_BEAM_BOTTOM + 0.45, zs + 0.3, zs + 3.3));
-  boxes.push(slab('toit', 'dark', x0 - 3.5, x0 + 3.5, PORCH_BEAM_BOTTOM + 0.45, Math.min(wallHeight + 0.25, PORCH_BEAM_BOTTOM + 0.7), zs, zs + 3.7));
-
+  for (const side of [-1, 1]) {
+    boxes.push(slab(`poteau-${side < 0 ? 'nord' : 'sud'}`, 'dark', x0 + side * 2.4 - 0.08, x0 + side * 2.4 + 0.08, PLAZA_Y, 3.5, zs + GATE_DEPTH - 0.08, zs + GATE_DEPTH + 0.08));
+  }
   return {
     frontZ: zs,
     doorX: x0,

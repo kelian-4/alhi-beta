@@ -246,7 +246,7 @@ export function planDecor(context: DecorContext): DecorItem[] {
   const zone = placer.area;
   const middleZ = (bounds.north + bounds.south) / 2;
 
-  for (const sx of [-1, 1]) placer.add(snapped('colonne', zone, { sx, sz: -1 }, 0, bounds.south));
+  for (const sx of [-1, 1]) placer.add(snapped('vase-vert', zone, { sx, sz: -1 }, 0, bounds.south));
 
   const doors = openings.filter((opening) => opening.wall === 'nord').sort((a, b) => a.offset - b.offset);
   for (let index = 0; index + 1 < doors.length; index++) {

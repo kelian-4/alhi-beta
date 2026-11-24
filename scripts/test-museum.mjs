@@ -6,17 +6,17 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { buildSync } from "esbuild";
-import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildArtPool, buildBook, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
+import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildArtPool, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
 import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL } from "../src/museum/data/decor.ts";
 import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
-import { LECTERN_RADIUS, LECTERN_SPACING, planCenterLecterns, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
+import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, LIBRARY_ID, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { hashString } from "../src/museum/utils/random.ts";
 import { VIEW_DROP_MS, VIEW_INTERVAL_MS, VIEW_KEEP_MS, extraWanted, isSeen, levelFor, wantsImages } from "../src/museum/rooms/viewPolicy.ts";
 import { LIBRARY_HEIGHT, LIBRARY_LEAF_HEIGHT, LIBRARY_LENGTH, LIBRARY_WIDTH, planLibrary } from "../src/museum/rooms/libraryPlan.ts";
-import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, PORCH_BEAM_BOTTOM, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
+import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
 import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
@@ -345,7 +345,7 @@ const contextOf = (hall) => ({
     const clear = doorClearances(context);
     const lecternRects = hall.lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
     const count = (model) => hall.decor.filter((i) => i.model === model).length;
-    assert.equal(count("colonne"), 2, `n=${n}: colonnes`);
+    assert.equal(count("vase-vert"), 2, `n=${n}: vases du fond`);
     assert.equal(count("buste-anubis") + count("buste-bastet"), 2);
     assert.equal(count("vase-gris") + count("amphore"), 2);
     assert.equal(count("banc-pierre"), 3);
@@ -367,7 +367,7 @@ const contextOf = (hall) => ({
       for (const b of hall.decor.slice(i + 1)) assert.ok(!overlaps(rectOf(a), rectOf(b), 0.09), `${a.model} contre ${b.model} (n=${n})`);
     }
   }
-  ok("decor du hall : colonnes, bustes, vases, bancs, une plante entre deux portes ; dans la zone de visite, hors des portes, des cordons et des pupitres, sans chevauchement (0 a 30 promotions, vraies mesures)");
+  ok("decor du hall : vases, bustes, vases, bancs, une plante entre deux portes ; dans la zone de visite, hors des portes, des cordons et des pupitres, sans chevauchement (0 a 30 promotions, vraies mesures)");
 
   const hall = planHall(hallInput(5));
   const front = (i) => [Math.sin(i.rotY), Math.cos(i.rotY)];
@@ -376,7 +376,7 @@ const contextOf = (hall) => ({
     const len = Math.hypot(...v);
     return (front(i)[0] * v[0] + front(i)[1] * v[1]) / len;
   };
-  for (const item of hall.decor.filter((i) => /^(buste|colonne|plante|topiaire)/.test(i.model))) {
+  for (const item of hall.decor.filter((i) => /^(buste|vase-vert|plante|topiaire)/.test(i.model))) {
     assert.ok(toward(item, 0, hall.bounds.south) > 0.8, `${item.model} ne regarde pas vers l'interieur du hall`);
   }
   const benches = hall.decor.filter((i) => i.model === "banc-pierre").sort((a, b) => a.x - b.x);
@@ -395,7 +395,7 @@ const contextOf = (hall) => ({
   ok("decor du hall : tourne vers l'interieur, un banc face a la fresque et deux de part et d'autre de la porte de la bibliotheque, plantes en alternance, symetrique, deterministe");
 
   const MODELS_DIR = path.join(PROJECT, "public", "models");
-  const wanted = new Set([...Object.values(DECOR).map((m) => m.file), "livre.glb"]);
+  const wanted = new Set(Object.values(DECOR).map((m) => m.file));
   const present = new Set(fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".glb")));
   assert.deepEqual([...present].sort(), [...wanted].sort());
   assert.equal(new Set(Object.values(DECOR).map((m) => m.file)).size, Object.keys(DECOR).length);
@@ -442,7 +442,7 @@ const contextOf = (hall) => ({
   const wallHeight = settings.rooms.height;
   const kinds = new Set();
   for (const [index, scenario] of scenarios.entries()) {
-    const lecterns = index === 0 ? planCenterLecterns(scenario.bounds, 1) : [];
+    const lecterns = [];
     const obstacles = lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
     const context = { ...scenario, barrierDistance: settings.barriers.distance, doorWidth, obstacles, wallHeight, artSpans: spansFor(scenario.bounds, scenario.artWalls) };
     const shadows = artShadows(context);
@@ -640,7 +640,7 @@ const contextOf = (hall) => ({
   assert.equal(pathways(ctx).length, 1);
   assert.equal(pathways({ ...ctx, openings: [{ id: "n", wall: "nord", offset: 0 }, { id: "e", wall: "est", offset: 0 }] }).length, 0, "pas de couloir entre deux portes de murs voisins");
 
-  for (const gone of ["banniere", "colonne-brisee", "lanterne", "rideau", "torche-murale", "buste-pierre", "sculpture-tortue"]) {
+  for (const gone of ["banniere", "colonne-brisee", "lanterne", "rideau", "torche-murale", "buste-pierre", "sculpture-tortue", "colonne", "colonne-fine", "colonne-temple"]) {
     assert.equal(DECOR[gone], undefined, `${gone} doit rester retire`);
     assert.ok(!fs.existsSync(path.join(PROJECT, "public", "models", `${gone}.glb`)));
     for (const pool of [CORNER_POOL, SEAT_POOL, CENTER_POOL, EDGE_POOL, WALL_POOL, CEILING_POOL]) assert.ok(!pool.includes(gone));
@@ -797,7 +797,6 @@ const contextOf = (hall) => ({
   mgr.currentIndex = 0;
   const period = cat.periods[0];
   const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, supplyFor(period.id, allocateCatalogArt(cat.art, cat.periods, settings.visit.perRoom)), period.id);
-  plans[0].lecterns = [period.book];
   assert.ok(mgr.attach(plans, hall.openings.find((o) => o.wall === "nord").id));
   const t0 = performance.now() + 100_000;
   const look = (x, z, tx, tz, at) => { cam.position.set(x, 1.6, z); cam.lookAt(tx, 1.6, tz); cam.updateMatrixWorld(true); mgr.updateView(cam, at); };
@@ -836,6 +835,25 @@ const contextOf = (hall) => ({
   assert.ok(hallSlot().artworks && first().artworks);
   globalThis.fetch = realFetch;
   ok("RoomManager : la voisine vue est meublee, devient murs seuls 5 s apres avoir quitte la vue, se remeuble au regard ; le parvis ne se charge que regarde et se decharge 8 s apres ; le couloir de la bibliotheque reste (collisions) dans le hall ; mise a jour limitee a 4 par seconde");
+}
+
+{
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  assert.ok(!Object.keys(DECOR).some((name) => /colonne|pilier|pilastre/.test(name)), "plus aucun pilier dans le catalogue");
+  assert.ok(!fs.readdirSync(path.join(PROJECT, "public", "models")).some((f) => /colonne|livre/.test(f)), "plus de modele de colonne ni de livre");
+  for (const pool of [CORNER_POOL, SEAT_POOL, CENTER_POOL, EDGE_POOL, WALL_POOL, CEILING_POOL]) assert.ok(!pool.some((m) => /colonne/.test(m)));
+  for (const n of [0, 2, 9]) assert.ok(!planHall(hallInput(n)).decor.some((i) => /colonne/.test(i.model)), "plus de colonne dans le hall");
+  const outside = planOutside({ bounds: planHall(hallInput(2)).bounds, doorX: 0, doorWidth, wallThickness: settings.rooms.wallThickness, wallHeight: settings.rooms.height });
+  assert.ok(!outside.items.some((i) => /colonne/.test(i.model)), "plus de colonne sur le parvis");
+  assert.ok(!outside.boxes.some((b) => /poutre|toit|pilier/.test(b.name)), "plus de porche sur le parvis");
+  const code = walk(path.join(PROJECT, "src", "museum")).filter((f) => /\.(ts|css)$/.test(f)).map((f) => fs.readFileSync(f, "utf8")).join("\n");
+  assert.ok(!/createBookStand|planCenterLecterns|role: 'book'|open-book/.test(code), "plus de livre 3D dans le musee");
+  assert.ok(!/\.glb/.test(JSON.stringify(Object.values(DECOR).filter((m) => /colonne/.test(m.file)))));
+  const museumData = fs.readFileSync(path.join(PROJECT, "src", "lib", "museum-data.mjs"), "utf8");
+  assert.ok(!/buildBook|role: "book"/.test(museumData));
+  const layout = fs.readFileSync(path.join(PROJECT, "src", "layouts", "Layout.astro"), "utf8");
+  assert.ok(!/Les archives/.test(layout), "plus de lien « Les archives » dans la barre du haut");
+  ok("retraits demandes : plus de pilier ni de colonne (catalogue, familles, hall, parvis, fichiers), plus de livre 3D dans le musee, plus de « Les archives » dans la barre du haut");
 }
 
 {
@@ -989,59 +1007,6 @@ const contextOf = (hall) => ({
   ok("promotion derriere sa porte : premiere salle centree sur la porte et collee au mur du hall, aucune salle dans le hall ni sur une autre, passage d'entree au sud (5 portes, 9 filieres)");
 }
 {
-  const measure = (text, size) => text.length * size * 0.58;
-  const PAGE = { width: 1400, height: Math.round((1400 * LECTERN_PAGE.height) / LECTERN_PAGE.width), margin: 80 };
-  const paragraphsOf = (artwork, lang) => artwork.texts[lang].description.split("\n\n");
-  const checkPage = (label, content, spec, source) => {
-    const result = layoutPage(content, spec, measure);
-    assert.ok(result.fits, `${label}: le texte ne tient pas sur la page`);
-    assert.ok(result.bodySize >= 24, `${label}: texte trop petit (${result.bodySize})`);
-    const body = result.lines.filter((l) => l.kind === "body");
-    assert.equal(body.map((l) => l.text).join(" ").replace(/\s+/g, " "), source.join(" ").replace(/\s+/g, " "), `${label}: texte perdu ou modifie`);
-    for (const line of result.lines) {
-      assert.ok(line.text.length > 0 && line.y <= spec.height - spec.margin + 1e-9, `${label}: ligne hors page`);
-      const half = spec.center ? measure(line.text, line.size) / 2 : 0;
-      const left = spec.center ? line.x - half : line.x;
-      const right = spec.center ? line.x + half : line.x + measure(line.text, line.size);
-      assert.ok(left >= spec.margin - 1e-9 && right <= spec.width - spec.margin + 1e-9, `${label}: ligne hors des marges`);
-    }
-    return result;
-  };
-
-  for (const lang of ["fr", "en"]) {
-    for (const lectern of LECTERNS) {
-      const paragraphs = lectern.paragraphs[lang];
-      const result = checkPage(`${lectern.id}/${lang}`, { author: lectern.author[lang], title: lectern.title[lang], paragraphs }, PAGE, paragraphs);
-      assert.equal(result.lines.filter((l) => l.kind === "title").map((l) => l.text).join(" "), lectern.title[lang]);
-      const ys = result.lines.map((l) => l.y);
-      assert.deepEqual([...ys].sort((a, b) => a - b), ys);
-    }
-  }
-  ok("pupitres : chaque texte, francais et anglais, tient entierement sur la page sans rien perdre, lignes dans les marges, police lisible");
-
-  const fixtureCatalog = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
-  for (const period of fixtureCatalog.periods) {
-    assert.equal(period.book.id, `${period.id}/livre`);
-    assert.equal(period.book.role, "book");
-    assert.equal(period.book.section, "hall");
-    assert.ok(!("image" in period.book) && period.book.width === LECTERN_PAGE.width);
-    assert.ok(period.book.texts.fr.title.includes(period.id) && period.book.texts.en.title.includes(period.id));
-    assert.ok(!("preface" in period) && !("counts" in period), "le texte du livre vient du Book, pas du musee");
-  }
-  const book = buildBook("2030-2031");
-  assert.equal(book.texts.fr.title, "Promotion 2030-2031");
-  assert.equal(book.texts.en.title, "Class of 2030-2031");
-  ok("livre de chaque promotion : un objet 3D qui renvoie vers le Book (le texte du livre n'est plus dans le musee)");
-
-  const longWord = layoutPage({ title: "Titre", paragraphs: ["unmotvraimenttreslongquidepasselalargeurdelapage".repeat(3)] }, PAGE, measure);
-  assert.equal(longWord.lines.filter((l) => l.kind === "body").length, 1);
-  assert.equal(layoutPage({ title: "Titre", paragraphs: ["mot ".repeat(1500).trim()] }, PAGE, measure).fits, false);
-  assert.deepEqual(wrapWords("", 500, 20, "body", measure), []);
-  assert.ok(layoutPage({ title: "Seul", paragraphs: [] }, PAGE, measure).lines.every((l) => l.kind === "title"));
-  ok("mise en page : un texte trop long est signale (jamais coupe en silence), un mot trop large reste entier, page sans texte");
-}
-
-{
   const FRESCO = { width: 1400, height: Math.round((1400 * FRAME_BOX.fresco.height) / FRAME_BOX.fresco.width), margin: 80, center: true, columns: 3 };
   const measure = (text, size) => text.length * size * 0.58;
   const names = (n) => Array.from({ length: n }, (_, i) => `Prénom${i} Nom-de-famille${i}`);
@@ -1079,48 +1044,6 @@ const contextOf = (hall) => ({
   assert.deepEqual(custom.fresco.texts.fr.description.split("\n\n"), ["Ada Lovelace", "Alan Turing", "Grace Hopper"]);
   fs.rmSync(tmp);
   ok("fresque : ajouter un nom dans le fichier suffit, aucun autre fichier a toucher");
-}
-
-{
-  const hall = planHall(hallInput(3));
-  const context = contextOf(hall);
-  const zone = visitorZone(context);
-  const clear = doorClearances(context);
-  assert.equal(hall.lecterns.length, LECTERNS.length);
-  assert.deepEqual(hall.lecterns.map((l) => l.artwork.id), hallData.lecterns.map((l) => l.id));
-  for (const [i, a] of hall.lecterns.entries()) {
-    const r = { minX: a.x - a.radius, maxX: a.x + a.radius, minZ: a.z - a.radius, maxZ: a.z + a.radius };
-    assert.ok(r.minX >= zone.minX && r.maxX <= zone.maxX && r.minZ >= zone.minZ && r.maxZ <= zone.maxZ, "pupitre hors de la zone de visite");
-    assert.ok(!clear.some((c) => overlaps(r, c)), "pupitre devant une porte");
-    for (const b of hall.lecterns.slice(i + 1)) assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= a.radius + b.radius - 1e-9);
-  }
-  for (const count of [0, 1, 4, 6]) {
-    const spots = planLecterns(hall.bounds, count);
-    assert.equal(spots.length, count);
-    if (count > 1) {
-      near(spots[0].x, -spots.at(-1).x);
-      near(spots[1].x - spots[0].x, LECTERN_SPACING);
-    }
-  }
-  assert.equal(planLecterns(hall.bounds, 1)[0].radius, LECTERN_RADIUS);
-  ok("pupitres du hall : alignes, symetriques, hors des cordons et des portes, un par texte de l'ancienne page d'accueil");
-
-  for (const size of [10, 12, 20]) {
-    for (const [cx, cz] of [[0, -size / 2], [37, -81], [-15, 22]]) {
-      const bounds = { west: cx - size / 2, east: cx + size / 2, south: cz + size / 2, north: cz - size / 2 };
-      const spots = planCenterLecterns(bounds, 1);
-      const context2 = { bounds, openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "nord", wall: "nord", offset: 0 }], artWalls: ["ovest", "est"], barrierDistance: settings.barriers.distance, doorWidth };
-      const zone2 = visitorZone(context2);
-      const r = { minX: spots[0].x - spots[0].radius, maxX: spots[0].x + spots[0].radius, minZ: spots[0].z - spots[0].radius, maxZ: spots[0].z + spots[0].radius };
-      near(spots[0].x, cx);
-      near(spots[0].z, cz);
-      assert.ok(r.minX >= zone2.minX && r.maxX <= zone2.maxX && r.minZ >= zone2.minZ && r.maxZ <= zone2.maxZ, `${size} m : livre hors de la zone de visite`);
-      assert.ok(!doorClearances(context2).some((c) => overlaps(r, c)), `${size} m : livre devant une porte`);
-      assert.equal(planCenterLecterns(bounds, 0).length, 0);
-      assert.equal(planCenterLecterns(bounds, 2).length, 2);
-    }
-  }
-  ok("livre de la promotion : au milieu de la premiere salle, dans la zone de visite, loin des portes, pour des salles de 10 a 20 m a n'importe quelle position");
 }
 
 {
@@ -1284,63 +1207,6 @@ const contextOf = (hall) => ({
 }
 
 {
-  const THREE = await import("three");
-  const { createBookStand, mountBook, periodOfBook, BOOK_TOP, BOOK_WIDTH, BOOK_YAW } = await load("src/museum/artworks/createBookStand.ts");
-  const { pickBook, pickArtworkPart } = await load("src/museum/artworks/pickArtwork.ts");
-  const { createLectern } = await load("src/museum/artworks/createLectern.ts");
-  const book = { id: "2031-2032/livre", texts: { fr: { title: "T" }, en: { title: "T" } }, section: "hall", role: "book", width: 0.64, height: 0.45 };
-  const placed = { x: 2, z: -3, rotY: 0, radius: 0.45, artwork: book };
-  assert.equal(periodOfBook(book.id), "2031-2032");
-  assert.equal(periodOfBook("a/b/livre"), "a/b");
-  const stand = createBookStand(placed);
-  assert.equal(stand.root.userData.bookPeriod, "2031-2032");
-  assert.ok(stand.root.userData.board.getObjectByName("book-hit") && stand.root.userData.board.getObjectByName("plaque"));
-  assert.equal(stand.root.position.x, 2);
-  near(stand.collider.max.y, 1.3);
-  const viaLectern = createLectern(placed, { frameMaterial: new THREE.MeshBasicMaterial(), maxAnisotropy: 1 });
-  assert.equal(viaLectern.root.userData.bookPeriod, "2031-2032");
-  assert.ok(!viaLectern.root.userData.artwork && !viaLectern.root.getObjectByName("canvas"), "le livre n'est plus une planche de texte");
-  const hall = createLectern({ ...placed, artwork: { ...book, id: "hall/pupitre-x", role: undefined } }, { frameMaterial: new THREE.MeshBasicMaterial(), maxAnisotropy: 1 });
-  assert.equal(hall.root.userData.bookPeriod, undefined);
-  assert.ok(hall.root.getObjectByName("canvas"), "les pupitres du hall gardent leur planche");
-
-  const source = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.24), new THREE.MeshBasicMaterial());
-  const holder = mountBook(stand.root, source);
-  stand.root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(holder);
-  near(box.min.y, BOOK_TOP, 1e-6);
-  assert.equal(BOOK_YAW, 0, "le livre doit etre droit");
-  assert.equal(holder.rotation.y, 0);
-  near(box.max.x - box.min.x, BOOK_WIDTH, 1e-6);
-  near(box.max.y - box.min.y, 0.04 * (BOOK_WIDTH / 0.34), 1e-6);
-  const center = box.getCenter(new THREE.Vector3());
-  near(center.x, 2, 1e-6);
-  near(center.z, -3, 1e-6);
-  assert.ok(source.parent === null, "le modele source n'est pas deplace");
-
-  const scene = new THREE.Group();
-  scene.add(stand.root);
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 50);
-  camera.position.set(2, BOOK_TOP + 0.9, -3 + 1.6);
-  camera.lookAt(2, BOOK_TOP, -3);
-  scene.updateMatrixWorld(true);
-  const aimed = pickBook(new THREE.Vector2(0, 0), camera, scene);
-  assert.equal(aimed?.period, "2031-2032");
-  assert.ok(aimed.distance > 0.5 && aimed.distance < 3);
-  assert.equal(pickArtworkPart(new THREE.Vector2(0, 0), camera, scene), null, "le livre n'est pas une oeuvre focalisable");
-  camera.lookAt(2, 3.5, -3);
-  assert.equal(pickBook(new THREE.Vector2(0, 0), camera, scene), null);
-  camera.position.set(2, BOOK_TOP + 0.9, -3 - 1.6);
-  camera.lookAt(2, BOOK_TOP, -3);
-  scene.updateMatrixWorld(true);
-  assert.equal(pickBook(new THREE.Vector2(0, 0), camera, scene)?.period, "2031-2032", "le livre se vise de tous les cotes");
-  const glb = path.join(PROJECT, "public", "models", "livre.glb");
-  assert.ok(fs.statSync(glb).size < 200_000);
-  assert.ok(/livre/.test(fs.readFileSync(path.join(PROJECT, "public", "models", "LICENSE.txt"), "utf8")));
-  ok("livre 3D a l'entree : socle avec plaque et zone de clic, modele pose sur le dessus et centre, visable de tous les cotes, pas une oeuvre focalisable, pupitres du hall inchanges, modele CC0 leger credite");
-}
-
-{
   const sharp = (await import("sharp")).default;
   const THREE = await import("three");
   const { createOutsideScene } = await load("src/museum/scene/outsideScene.ts");
@@ -1380,7 +1246,6 @@ const contextOf = (hall) => ({
       const inCorridor = box.min[0] < corridor.maxX && box.max[0] > corridor.minX && box.min[2] < corridor.maxZ;
       if (inCorridor && box.max[1] > 0) assert.ok(box.min[1] >= doorH + 0.3, `${box.name} coupe la vue (${box.min[1]})`);
     }
-    assert.ok(PORCH_BEAM_BOTTOM >= doorH + 0.3);
 
     for (const [i, a] of rects.entries()) for (const [j, b] of rects.entries()) if (j > i) assert.ok(!overlaps(a, b, -0.01) || plan.items[i].elevation !== plan.items[j].elevation, `${plan.items[i].model} chevauche ${plan.items[j].model}`);
     plan.items.forEach((item, i) => {
@@ -1439,14 +1304,14 @@ const contextOf = (hall) => ({
   const scene = createOutsideScene({ ...plan, items: [] }, { modelsBase: "/m", environment });
   const names = [];
   scene.group.traverse((o) => { if (o.isMesh) names.push(o.name); });
-  for (const name of ["palier", "marche-0", "marche-2", "poutre", "toit", "panneau"]) assert.ok(names.includes(name), `${name} absent de la scene`);
+  for (const name of ["palier", "marche-0", "marche-2", "poteau-nord", "poteau-sud", "panneau"]) assert.ok(names.includes(name), `${name} absent de la scene`);
   assert.equal(names.length, plan.boxes.length + 3 + 2 + 1);
   const parent = new THREE.Group();
   parent.add(scene.group);
   scene.dispose();
   assert.equal(scene.group.parent, null, "le parvis doit se detacher de la salle");
   scene.dispose();
-  ok("dehors : parvis en vraie 3D au sud de la porte vitree (palier, trois marches de 16 cm, porche a colonnes, parvis dalle, fontaine, lampadaires, bancs, arbres, cloture, portail avec le nom de l'ecole, route), aligne sur la porte, rien dans le hall, vue depuis la porte degagee, sol raccorde a l'horizon du panorama, assets legers, libere avec la salle");
+  ok("dehors : parvis en vraie 3D au sud de la porte vitree (palier, trois marches de 16 cm, parvis dalle, fontaine, lampadaires, bancs, arbres, cloture, portail avec le nom de l'ecole, route), aligne sur la porte, rien dans le hall, vue depuis la porte degagee, sol raccorde a l'horizon du panorama, assets legers, libere avec la salle");
 }
 
 {

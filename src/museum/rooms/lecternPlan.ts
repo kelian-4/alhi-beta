@@ -20,14 +20,3 @@ export function planLecterns(bounds: RoomBounds, count: number): LecternSpot[] {
     radius: LECTERN_RADIUS,
   }));
 }
-
-export function planCenterLecterns(bounds: RoomBounds, count: number): LecternSpot[] {
-  const centerX = (bounds.west + bounds.east) / 2;
-  const centerZ = (bounds.north + bounds.south) / 2;
-  return Array.from({ length: count }, (_, index) => ({
-    x: centerX + (index - (count - 1) / 2) * LECTERN_SPACING,
-    z: centerZ,
-    rotY: 0,
-    radius: LECTERN_RADIUS,
-  }));
-}

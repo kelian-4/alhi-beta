@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedLectern } from '../rooms/hallPlan';
 import { CANVAS_OFFSET, createFrameGeometry, frameWidthFor, setArtworkTexture } from './createArtwork';
-import { createBookStand } from './createBookStand';
 import { LECTERN_COLLIDER_HEIGHT, lecternParts } from './lecternParts';
 import { createPageTexture } from './pageTexture';
 
@@ -14,7 +13,6 @@ export function createLectern(
   context: { frameMaterial: THREE.Material; maxAnisotropy: number },
 ): { root: THREE.Group; collider: THREE.Box3 } {
   const { artwork } = placed;
-  if (artwork.role === 'book') return createBookStand(placed);
   const parts = lecternParts();
 
   const root = new THREE.Group();
