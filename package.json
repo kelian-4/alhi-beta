@@ -17,7 +17,7 @@
     "test:drive": "node scripts/test-sync-drive.mjs",
     "test:donnees": "node scripts/test-donnees-incompletes.mjs",
     "test:site": "node scripts/test-site.mjs",
-    "test:etagere": "node scripts/test-etagere.mjs",
+    "test:bibliotheque": "node scripts/test-bibliotheque.mjs",
     "test:museum": "node scripts/test-museum.mjs"
   },
   "repository": {

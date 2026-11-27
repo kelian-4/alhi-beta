@@ -324,14 +324,14 @@
   .lib-room, .lib-desk, .library[data-mode="taking"] .lib-room, .library[data-mode="reading"] .lib-room, .library[data-mode="taking"] .lib-desk, .library[data-mode="reading"] .lib-desk { transition-duration: 0.01s; transition-delay: 0s; }
 }
 
-.lib-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 0.7s ease; }
-.library[data-gl="on"] .lib-gl { opacity: 1; }
-.library[data-gl="on"] .lib-case { background: none; box-shadow: none; }
-.library[data-gl="on"] .lib-books { background: none; box-shadow: none; }
-.library[data-gl="on"] .lib-plank { background: none; box-shadow: none; }
-.library[data-gl="on"] .lib-filler { background: none; box-shadow: none; }
-.library[data-gl="on"] .lib-filler::before, .library[data-gl="on"] .lib-filler::after { display: none; }
-.library[data-gl="on"] .book-spine:not(.fly-face) { background: none; box-shadow: none; color: transparent; }
-.library[data-gl="on"] .book-spine:not(.fly-face) > * { opacity: 0; }
-.library[data-gl="on"] .book-spine:not(.fly-face):hover, .library[data-gl="on"] .book-spine:not(.fly-face):focus-visible { transform: none; filter: none; }
-@media (prefers-reduced-motion: reduce) { .lib-gl { transition: none; } }
+.lib-gl-host { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #120d09; }
+.lib-canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; transition: filter 0.7s ease; }
+.library[data-gl="on"] .lib-room, .library[data-gl="on"] .lib-desk, .library[data-gl="on"] .lib-hint { display: none; }
+.library[data-gl="on"][data-mode="reading"] .lib-canvas { filter: blur(6px) brightness(0.45); }
+.lib-gl-hint {
+  position: absolute; left: 50%; bottom: 1.4rem; z-index: 2; margin: 0; transform: translateX(-50%);
+  padding: 0.5rem 1.1rem; border-radius: 999px; font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #f0e4c6; background: rgba(20, 12, 6, 0.6); border: 1px solid rgba(217, 183, 110, 0.35); pointer-events: none; transition: opacity 0.4s ease;
+}
+.library:not([data-mode="shelf"]) .lib-gl-hint { opacity: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

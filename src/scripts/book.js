@@ -262,9 +262,9 @@ async function fly(tab, period, target, direction, spine) {
 async function takeBook(tab) {
   if (mode !== "shelf") return;
   const period = tab.dataset.period;
+  if (gl) return takeBook3d(tab, period);
   const spine = tab.getBoundingClientRect();
   setMode("taking");
-  library.dispatchEvent(new CustomEvent("shelf:taken", { detail: period }));
   openBook(period);
   current = { tab, period };
   await frames(3);
@@ -279,6 +279,16 @@ async function takeBook(tab) {
   stage.focus({ preventScroll: true });
 }
 
+async function takeBook3d(tab, period) {
+  setMode("taking");
+  openBook(period);
+  current = { tab, period };
+  await gl.take(period);
+  await frames(2);
+  setMode("reading");
+  stage.focus({ preventScroll: true });
+}
+
 async function putBack() {
   if (mode !== "reading" || !current) return;
   const { tab, period } = current;
@@ -288,12 +298,16 @@ async function putBack() {
   flip.turnToPage(0);
   refresh();
   await frames(2);
-  const target = coverRect();
-  const spine = restRect(tab);
-  setMode("returning");
-  if (!reduceMotion) await fly(tab, period, target, "reverse", spine);
-  tab.style.visibility = "";
-  library.dispatchEvent(new CustomEvent("shelf:returned", { detail: period }));
+  if (gl) {
+    setMode("returning");
+    await gl.putBack(period);
+  } else {
+    const target = coverRect();
+    const spine = restRect(tab);
+    setMode("returning");
+    if (!reduceMotion) await fly(tab, period, target, "reverse", spine);
+    tab.style.visibility = "";
+  }
   closeBook();
   current = null;
   setMode("shelf");
@@ -399,11 +413,49 @@ const wanted = new URLSearchParams(window.location.search).get("promo");
 const wantedSpine = wanted ? Array.from(spines).find((tab) => tab.dataset.period === wanted) : null;
 if (wantedSpine) window.setTimeout(() => takeBook(wantedSpine), 500);
 
-const startGl = () => {
-  const room = library.querySelector(".lib-room");
-  import("./shelf3d.js")
-    .then((module) => module.enhanceShelf({ library, room }))
-    .catch((error) => console.error("Étagère 3D indisponible, étagère simple conservée", error));
+let gl = null;
+
+const startGl = async () => {
+  const host = document.createElement("div");
+  host.className = "lib-gl-host";
+  library.prepend(host);
+  try {
+    const periods = Array.from(new Set(spines.map((tab) => tab.dataset.period))).sort();
+    const module = await import("./library3d.js");
+    const instance = await module.startLibrary({ library, host, periods });
+    if (!instance) {
+      host.remove();
+      return;
+    }
+    gl = instance;
+    const hint = document.createElement("p");
+    hint.className = "lib-gl-hint";
+    hint.textContent = "Choisis un livre sur l'étagère";
+    library.append(hint);
+    const access = document.createElement("ul");
+    access.className = "sr-only";
+    access.setAttribute("aria-label", "Livres des promotions");
+    for (const period of periods) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `Ouvrir le livre ${period}`;
+      button.addEventListener("click", () => takeBook(spines.find((tab) => tab.dataset.period === period)));
+      button.addEventListener("focus", () => gl.setHover(period));
+      button.addEventListener("blur", () => gl.setHover(null));
+      item.append(button);
+      access.append(item);
+    }
+    library.append(access);
+    library.addEventListener("library:pick", (event) => takeBook(spines.find((tab) => tab.dataset.period === event.detail)));
+    library.addEventListener("library:hover", (event) => {
+      hint.textContent = event.detail ? `Livre ${event.detail} · clique pour le prendre` : "Choisis un livre sur l'étagère";
+    });
+  } catch (error) {
+    gl = null;
+    host.remove();
+    console.error("Bibliothèque 3D indisponible, étagère simple conservée", error);
+  }
 };
-if ("requestIdleCallback" in window) window.requestIdleCallback(startGl, { timeout: 2000 });
-else window.setTimeout(startGl, 600);
+if ("requestIdleCallback" in window) window.requestIdleCallback(startGl, { timeout: 1500 });
+else window.setTimeout(startGl, 400);
