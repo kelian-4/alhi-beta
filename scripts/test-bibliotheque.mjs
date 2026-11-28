@@ -211,4 +211,16 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   ok("chargement : three et la scène à la demande, repli complet sans WebGL, accès clavier, événements des deux côtés, scène activée une fois prête, rendu arrêté en arrière-plan, CSS de bascule");
 }
 
+{
+  const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");
+  const moduleFunctions = [...gl.matchAll(/^(?:async )?function (\w+)/gm)].map((m) => m[1]);
+  assert.ok(moduleFunctions.length >= 5, "les fonctions du module sont bien repérées");
+  for (const name of moduleFunctions) {
+    assert.ok(!new RegExp(`\\b(?:const|let|var) ${name}\\b`).test(gl), `la variable locale « ${name} » masque la fonction du module et la rend inutilisable avant sa déclaration`);
+  }
+  assert.ok(/loadWood\(woodUrl\.src\)/.test(gl) && /loadWood\(woodHorizontalUrl\.src\)/.test(gl), "les textures du bois sont chargées par leur adresse (.src), pas par l'objet d'image d'Astro");
+  assert.ok(!/loadWood\(wood(?:Horizontal)?Url\)/.test(gl), "aucune texture n'est demandée avec l'objet d'image brut");
+  ok("library3d.js : aucune variable locale ne masque une fonction du module, textures du bois chargées par .src");
+}
+
 console.log(`\nTous les tests passent (${checks} groupes de vérifications).`);

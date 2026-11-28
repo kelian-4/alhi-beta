@@ -280,7 +280,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
         resolve(texture);
       }, undefined, () => resolve(null));
     });
-  const [woodV, woodH] = await Promise.all([loadWood(woodUrl), loadWood(woodHorizontalUrl)]);
+  const [woodV, woodH] = await Promise.all([loadWood(woodUrl.src), loadWood(woodHorizontalUrl.src)]);
   const woodMaterial = (source, width, height, color = 0xc9ad94) => {
     if (!source) return new THREE.MeshStandardMaterial({ color: 0x4b2f1c, roughness: 0.55 });
     const map = source.clone();
@@ -428,14 +428,14 @@ export async function startLibrary({ library, host, periods, onReady }) {
   lampBase.position.set(LAMP.x, TABLE.top + 0.0125, LAMP.z);
   const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, LAMP.height - 0.1, 12), brass);
   lampStem.position.set(LAMP.x, TABLE.top + LAMP.height / 2 - 0.02, LAMP.z);
-  const shade = new THREE.Mesh(
+  const lampShade = new THREE.Mesh(
     new THREE.CylinderGeometry(0.1, 0.17, 0.16, 32, 1, true),
     new THREE.MeshStandardMaterial({ color: 0x1f5b3f, roughness: 0.3, metalness: 0.1, emissive: 0x0a2a18, side: THREE.DoubleSide }),
   );
-  shade.position.set(LAMP.x, TABLE.top + LAMP.height, LAMP.z);
+  lampShade.position.set(LAMP.x, TABLE.top + LAMP.height, LAMP.z);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
   bulb.position.set(LAMP.x, TABLE.top + LAMP.height - 0.03, LAMP.z);
-  for (const part of [lampBase, lampStem, shade]) {
+  for (const part of [lampBase, lampStem, lampShade]) {
     part.castShadow = true;
     lampGroup.add(part);
   }
