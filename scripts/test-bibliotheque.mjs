@@ -235,6 +235,22 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
 }
 
 {
+  const book = fs.readFileSync(path.join(PROJECT, "src", "scripts", "book.js"), "utf8");
+  const page = fs.readFileSync(path.join(PROJECT, "src", "pages", "book.astro"), "utf8");
+  const wanted = [...book.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(wanted.length >= 9, "les éléments cherchés par book.js sont bien repérés");
+  for (const id of wanted) {
+    assert.ok(new RegExp(`\\bid="${id}"`).test(page), `book.js cherche l'élément #${id}, absent de book.astro : le script planterait au démarrage`);
+  }
+  const queried = [...book.matchAll(/document\.querySelector(?:All)?\("([^"]+)"\)/g)].map((m) => m[1]);
+  for (const selector of queried) {
+    const cls = selector.match(/^\.([\w-]+)$/);
+    if (cls && !/stf__|book-page|person|toc-link/.test(selector)) assert.ok(new RegExp(`class="[^"]*\\b${cls[1]}\\b`).test(page), `book.js cherche .${cls[1]}, absent de book.astro`);
+  }
+  ok("book.js : chaque élément cherché par identifiant existe dans la page");
+}
+
+{
   for (const row of plan.rows) {
     const ordered = [...row.books].sort((a, b) => a.x - b.x);
     const extent = (b) => b.w * Math.cos(b.tilt) + b.h * Math.sin(Math.abs(b.tilt));
