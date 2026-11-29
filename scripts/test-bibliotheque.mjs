@@ -120,7 +120,24 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   const narrow = P.viewFor(9 / 16);
   assert.ok(narrow.position[2] > wide.position[2], "la caméra recule sur un écran étroit");
   assert.deepEqual(P.viewFor(16 / 9), P.viewFor(16 / 9));
-  ok("caméra : meuble, livres de promotion et table dans le champ pour les écrans larges, la caméra recule sur un écran étroit");
+  for (const aspect of [9 / 16, 0.5, 0.6, 0.75]) {
+    const view = P.baseViewFor(aspect);
+    const inside = (p, name) => {
+      const [x, y, z] = project(view, aspect, p);
+      assert.ok(z > 0 && Math.abs(x) <= 1 && Math.abs(y) <= 1, `${name} hors champ sur mobile (${aspect}) : ${x.toFixed(2)}, ${y.toFixed(2)}`);
+    };
+    for (const promo of plan.promos) inside([promo.x, promo.floor + promo.h / 2, 0], `livre ${promo.period}`);
+    inside([0, P.TABLE.top, P.TABLE.z + P.TABLE.depth / 2], "bord de la table");
+    inside([0, P.TABLE.top, P.TABLE.z], "centre de la table");
+    inside([0, 2.0, 0], "quatrième étagère au centre");
+    const distance = Math.hypot(view.position[0] - 0, view.position[1] - P.TABLE.top, view.position[2] - P.TABLE.z);
+    assert.ok(distance <= 3.6, `la table est trop loin sur mobile (${aspect}) : ${distance.toFixed(2)} m`);
+    const tableEdge = project(view, aspect, [P.TABLE.width / 2, P.TABLE.top, P.TABLE.z])[0];
+    assert.ok(Math.abs(tableEdge) >= 0.6, `la table paraît minuscule sur mobile (${aspect})`);
+  }
+  assert.deepEqual(P.baseViewFor(16 / 9), P.viewFor(16 / 9), "grand écran : vue d'ensemble inchangée");
+  assert.ok(P.baseViewFor(9 / 16).position[2] < P.viewFor(9 / 16).position[2], "sur mobile la caméra est plus proche que la vue d'ensemble");
+  ok("caméra : meuble, livres de promotion et table dans le champ pour les écrans larges ; sur mobile vue recadrée sur les promotions, avec une table proche et grande");
 }
 
 {
@@ -140,7 +157,8 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
     const c = P.standingCenter(promo);
     assert.deepEqual(f.start, c);
     assert.ok(f.pulled[2] - f.start[2] >= 0.2 && f.pulled[2] - f.start[2] <= 0.25, "le livre sort de l'étagère d'une longueur de main");
-    assert.ok(f.start[2] + promo.d / 2 <= P.FRONT_Z + 1e-9);
+    assert.ok(f.start[2] + promo.d / 2 <= P.FRONT_Z + 0.05 + 1e-9, "le livre dépasse de plus de cinq centimètres");
+    assert.ok(f.start[2] + promo.d / 2 >= P.FRONT_Z + 0.03, "le livre de promotion doit dépasser de l'étagère");
     near(f.end[0], P.TABLE.x);
     near(f.end[1], P.TABLE.top + P.PROMO.thickness / 2 + 0.002, 1e-6);
     assert.deepEqual([f.curve[0], f.curve[2]], [f.lifted, f.above]);
@@ -159,27 +177,25 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
       if (overTable) assert.ok(y >= P.TABLE.top + 0.1, `le livre passe dans la table (${y.toFixed(2)})`);
       assert.ok(y > 0.4 && y < P.CASE.height + 0.5, "le livre sort de la pièce");
     }
-    const lyingHalf = { x: promo.d / 2, z: promo.h / 2 };
-    const openedLeft = P.TABLE.x - promo.d - lyingHalf.x;
-    assert.ok(f.end[0] + lyingHalf.x <= P.TABLE.x + P.TABLE.width / 2 && f.end[0] - lyingHalf.x - promo.d >= P.TABLE.x - P.TABLE.width / 2, "le livre ouvert déborde de la table");
-    assert.ok(f.end[2] + lyingHalf.z <= P.TABLE.z + P.TABLE.depth / 2 && f.end[2] - lyingHalf.z >= P.TABLE.z - P.TABLE.depth / 2);
-    const open = { x0: f.end[0] - lyingHalf.x - promo.d, x1: f.end[0] + lyingHalf.x, z0: f.end[2] - lyingHalf.z, z1: f.end[2] + lyingHalf.z };
+    const half = { x: promo.d / 2, z: promo.h / 2 };
+    assert.ok(f.end[0] + half.x <= P.TABLE.x + P.TABLE.width / 2 && f.end[0] - half.x >= P.TABLE.x - P.TABLE.width / 2, "le livre déborde de la table");
+    assert.ok(f.end[2] + half.z <= P.TABLE.z + P.TABLE.depth / 2 && f.end[2] - half.z >= P.TABLE.z - P.TABLE.depth / 2);
+    const closed = { x0: f.end[0] - half.x, x1: f.end[0] + half.x, z0: f.end[2] - half.z, z1: f.end[2] + half.z };
     const lamp = { x0: P.LAMP.x - 0.12, x1: P.LAMP.x + 0.12, z0: P.LAMP.z - 0.12, z1: P.LAMP.z + 0.12 };
-    assert.ok(open.x1 < lamp.x0 || open.x0 > lamp.x1 || open.z1 < lamp.z0 || open.z0 > lamp.z1, "le livre ouvert touche la lampe");
-    assert.ok(openedLeft > -10);
+    assert.ok(closed.x1 < lamp.x0 || closed.x0 > lamp.x1 || closed.z1 < lamp.z0 || closed.z0 > lamp.z1, "le livre posé touche la lampe");
   }
-  ok("trajet : le livre sort de l'étagère, monte, passe au-dessus de la table sans la traverser, descend à la verticale sur la table, ouvert il tient sur la table sans toucher la lampe");
+  ok("trajet : le livre sort de l'étagère, monte, passe au-dessus de la table sans la traverser, descend à la verticale sur la table, posé il tient sur la table sans toucher la lampe");
 }
 
 {
-  const total = P.TIMES.pull + P.TIMES.lift + P.TIMES.flight + P.TIMES.land + 0.22 + 0.12 + P.TIMES.open;
-  assert.ok(total >= 3.5 && total <= 6, `durée totale ${total} s`);
+  const total = P.TIMES.pull + P.TIMES.lift + P.TIMES.flight + P.TIMES.land + P.TIMES.zoom;
+  assert.ok(total >= 3 && total <= 5, `durée totale ${total} s`);
   for (const [name, value] of Object.entries(P.TIMES)) assert.ok(value >= 0.25 && value <= 2, `${name} : ${value} s`);
-  assert.ok(P.COVER_OPEN <= -2.6 && P.COVER_OPEN >= -Math.PI, "la couverture s'ouvre presque à plat");
+  assert.ok(P.TIMES.zoom >= 0.4, "le zoom sur le livre est visible");
   assert.ok(P.HOVER_PULL > 0 && P.HOVER_PULL <= 0.05);
   assert.ok(P.TABLE.top > 0.65 && P.TABLE.top < 0.85, "hauteur de table");
   assert.ok(P.TABLE.width > P.PROMO.depth * 3 && P.TABLE.depth > P.PROMO.height * 2);
-  ok("animation : durées de 0,3 à 2 s, environ cinq secondes en tout, couverture ouverte presque à plat, survol discret");
+  ok("animation : durées de 0,3 à 2 s, environ trois secondes et demie jusqu'au zoom sur le livre, survol discret");
 }
 
 {
@@ -192,24 +208,118 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   const book = fs.readFileSync(path.join(PROJECT, "src", "scripts", "book.js"), "utf8");
   const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");
   const css = fs.readFileSync(path.join(PROJECT, "src", "styles", "book.css"), "utf8");
+  const page = fs.readFileSync(path.join(PROJECT, "src", "pages", "book.astro"), "utf8");
   assert.ok(!/from\s+["']three/.test(book) && /import\(["']\.\/library3d\.js["']\)/.test(book), "three se charge à la demande");
-  assert.ok(/requestIdleCallback/.test(book) && /catch \(error\)/.test(book), "chargement différé et tolérant aux erreurs");
-  assert.ok(/if \(gl\) return takeBook3d/.test(book) && /await gl\.putBack\(period\)/.test(book), "prendre et reposer le livre passent par la scène 3D");
-  assert.ok(/fly\(tab, period, coverRect\(\)/.test(book) && /if \(!reduceMotion\) await fly/.test(book), "repli sans WebGL conservé");
+  assert.ok(/catch \(error\)/.test(book) && /library\.dataset\.gl = "off"/.test(book), "échec de la 3D : liste simple des promotions");
+  assert.ok(/await gl\.take\(period\)/.test(book) && /await gl\.putBack\(period\)/.test(book), "prendre et reposer le livre passent par la scène 3D");
+  assert.ok(/gl\.reading\(\)/.test(book) && /stage\.style\.width/.test(book) && /setBookVisible\(period, false\)/.test(book) && /setBookVisible\(period, true\)/.test(book), "le livre à feuilleter prend la place du livre 3D");
+  assert.ok(/flipNext\(\)/.test(book) && /function openCover/.test(book), "la couverture s'ouvre toute seule une fois le livre en place");
   assert.ok(/library:pick/.test(book) && /library:pick/.test(gl) && /library:hover/.test(book) && /library:hover/.test(gl), "événements des deux côtés");
-  assert.ok(/class = "sr-only"|className = "sr-only"/.test(book) && /Ouvrir le livre/.test(book), "accès au clavier et lecteur d'écran");
+  assert.ok(/addEventListener\("focus"/.test(book) && /lib-list/.test(page) && /data-period=\{period\}/.test(page), "accès au clavier et lecteur d'écran par la liste des promotions");
   assert.ok(/getContext\("webgl2"\)/.test(gl) && /return null/.test(gl), "repli sans WebGL");
   assert.ok(/shadowMap\.enabled = true/.test(gl) && /castShadow = true/.test(gl) && /ACESFilmicToneMapping/.test(gl));
   assert.ok(/library\.dataset\.gl = "on"/.test(gl) && gl.indexOf("library.dataset.gl") > gl.indexOf("requestAnimationFrame(frame)"), "le mode 3D n'est activé qu'une fois la scène prête");
   assert.ok(/document\.hidden/.test(gl) && /prefers-reduced-motion/.test(gl), "pas de rendu en arrière-plan, animations réduites respectées");
-  assert.ok(/gsap\.timeline/.test(gl) && /bounce\.out/.test(gl) && /COVER_OPEN/.test(gl), "animation du livre");
+  assert.ok(/gsap\.timeline/.test(gl) && /bounce\.out/.test(gl) && /readingLayout/.test(gl), "animation du livre et zoom caméra");
   assert.ok(!/localStorage|sessionStorage/.test(gl));
+  for (const [name, source] of [["book.js", book], ["book.css", css], ["book.astro", page]]) {
+    assert.ok(!/lib-room|lib-desk|lib-case|lib-table|book-spine|lib-filler|buildShelfRows|restRect|coverRect/.test(source), `${name} garde des restes de l'étagère CSS`);
+  }
+  assert.ok(!fs.existsSync(path.join(PROJECT, "src", "lib", "shelf.mjs")), "shelf.mjs est supprimé");
+  assert.ok(!/blur\(/.test(css) && !/lib-canvas[^}]*filter/.test(css) && !/lib-canvas[^}]*transition/.test(css), "pas de flou ni de filtre sur la scène pendant la lecture");
   const rule = (selector) => css.split("}").find((block) => block.trim().startsWith(`${selector} {`)) ?? "";
-  assert.ok(/display:\s*none/.test(rule('.library[data-gl="on"] .lib-room, .library[data-gl="on"] .lib-desk, .library[data-gl="on"] .lib-hint')), "l'étagère simple disparaît quand la 3D est prête");
-  assert.ok(/blur/.test(rule('.library[data-gl="on"][data-mode="reading"] .lib-canvas')), "la scène passe au second plan pendant la lecture");
+  assert.ok(/display:\s*flex/.test(rule('.library[data-gl="off"] .lib-list')), "la liste simple s'affiche quand la 3D est indisponible");
+  assert.ok(/clip:\s*rect/.test(rule('.library[data-gl="on"] .lib-list')), "la liste reste accessible aux lecteurs d'écran en mode 3D");
   assert.ok(/z-index:\s*0/.test(rule(".lib-gl-host")) && /\.sr-only/.test(css));
-  ok("chargement : three et la scène à la demande, repli complet sans WebGL, accès clavier, événements des deux côtés, scène activée une fois prête, rendu arrêté en arrière-plan, CSS de bascule");
+  ok("chargement : three et la scène à la demande, liste simple sans WebGL, plus aucun reste de l'étagère CSS, livre à feuilleter placé sur le livre 3D, ouverture automatique de la couverture, pas de flou");
 }
+
+{
+  for (const row of plan.rows) {
+    const ordered = [...row.books].sort((a, b) => a.x - b.x);
+    const extent = (b) => b.w * Math.cos(b.tilt) + b.h * Math.sin(Math.abs(b.tilt));
+    const vertical = (b) => b.h * Math.cos(b.tilt) + b.w * Math.sin(Math.abs(b.tilt));
+    ordered.forEach((b, i) => {
+      if (i > 0) {
+        const previous = ordered[i - 1];
+        assert.ok(previous.x + extent(previous) / 2 <= b.x - extent(b) / 2 + 1e-3, `deux livres se traversent (étagère ${row.index}, x = ${b.x})`);
+      }
+      assert.ok(b.y - vertical(b) / 2 >= row.floor - 1e-3, "un livre penché s'enfonce dans la planche");
+      assert.ok(b.y + vertical(b) / 2 <= row.floor + row.height + 1e-3, "un livre penché touche la planche du dessus");
+      assert.ok(b.x - extent(b) / 2 >= -innerWidth / 2 - 1e-3 && b.x + extent(b) / 2 <= innerWidth / 2 + 1e-3, "un livre penché sort du meuble");
+    });
+  }
+  const leaning = plan.rows.flatMap((r) => r.books).filter((b) => Math.abs(b.tilt) > 0.15);
+  assert.ok(leaning.length >= 3, "il doit rester des livres penchés");
+  ok("livres : même penchés, aucun ne traverse son voisin, la planche ou le côté du meuble");
+}
+
+{
+  const row = rows[P.PROMO_ROW];
+  const neighbours = plan.rows[P.PROMO_ROW].books;
+  const tallest = Math.max(...neighbours.map((b) => b.h));
+  const thickest = Math.max(...neighbours.map((b) => b.w));
+  for (const promo of plan.promos) {
+    assert.ok(promo.h > tallest, `le livre ${promo.period} doit dépasser en hauteur ses voisins`);
+    assert.ok(promo.w > thickest * 1.1, `le livre ${promo.period} doit être plus épais que ses voisins`);
+    assert.ok(promo.h <= row.height - 0.02);
+    const nearest = Math.min(...neighbours.map((b) => Math.min(Math.abs(b.x - promo.x))));
+    assert.ok(nearest >= 0.05, `le livre ${promo.period} est collé à ses voisins`);
+  }
+  assert.ok(Math.abs(P.PROMO.depth / P.PROMO.height - 440 / 600) < 0.002, "le livre posé a les proportions des pages du livre à feuilleter");
+  assert.ok(P.PROMO.out >= 0.03, "les livres de promotion avancent hors de l'étagère");
+  ok("livres de promotion : plus hauts et plus épais que tous leurs voisins, sortis de l'étagère, dégagés autour, mêmes proportions que les pages du livre");
+}
+
+{
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+  const norm = (a) => a.map((v) => v / Math.hypot(...a));
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const sizes = [[1355, 670], [1920, 1080], [1366, 768], [1024, 768], [768, 1024], [820, 1180], [390, 760], [360, 640], [412, 915]];
+  for (const [w, h] of sizes) {
+    const layout = P.readingLayout(w, h);
+    const f = norm(sub(layout.target, layout.position));
+    const r = norm(cross(f, layout.up));
+    const u = cross(r, f);
+    const t = Math.tan((layout.fov * Math.PI) / 360);
+    const aspect = w / h;
+    const screen = (p) => {
+      const d = sub(p, layout.position);
+      const z = dot(d, f);
+      return [(0.5 + dot(d, r) / (z * t * aspect) / 2) * w, (0.5 - dot(d, u) / (z * t) / 2) * h];
+    };
+    const [cx, , cz] = P.lyingCenter();
+    const top = P.lyingCenter()[1] + P.PROMO.thickness / 2;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => screen([cx + (sx * P.PROMO.depth) / 2, top, cz + (sz * P.PROMO.height) / 2]));
+    const xs = corners.map((c) => c[0]);
+    const ys = corners.map((c) => c[1]);
+    const label = `${w}×${h}`;
+    near(Math.min(...xs), (0.5 - layout.cover.w / 2) * w, 0.6);
+    near(Math.max(...xs), (0.5 + layout.cover.w / 2) * w, 0.6);
+    near(Math.min(...ys), (layout.cover.cy - layout.cover.h / 2) * h, 0.6);
+    near(Math.max(...ys), (layout.cover.cy + layout.cover.h / 2) * h, 0.6);
+    assert.deepEqual(layout.up, [0, 0, -1]);
+    near(layout.position[0], layout.target[0], 1e-9);
+    assert.ok(layout.position[1] > layout.target[1], "la caméra de lecture regarde d'en haut");
+    const stageLeft = (0.5 - layout.stageWidth / 2) * w;
+    const stageRight = (0.5 + layout.stageWidth / 2) * w;
+    assert.ok(stageLeft >= 0.02 * w - 1e-6 && stageRight <= 0.98 * w + 1e-6, `le livre déborde de l'écran à ${label}`);
+    assert.ok(layout.cover.cy * h - (layout.cover.h * h) / 2 >= 0.16 * h, `le livre touche la barre du haut à ${label}`);
+    assert.ok(layout.cover.cy * h + (layout.cover.h * h) / 2 <= 0.9 * h, `le livre touche les commandes du bas à ${label}`);
+    if (layout.landscape) {
+      assert.ok(layout.cover.w * w >= 260 - 1e-6, `page trop étroite pour le livre à ${label}`);
+      near(layout.stageWidth, layout.cover.w * 2, 1e-3);
+    } else {
+      near(layout.stageWidth, layout.cover.w, 1e-3);
+    }
+  }
+  assert.equal(P.readingLayout(1355, 670).landscape, true, "grand écran : double page");
+  assert.equal(P.readingLayout(390, 760).landscape, false, "téléphone : page simple");
+  assert.ok(P.readingLayout(1355, 670).cover.h >= 0.7, "le livre remplit l'écran");
+  ok("lecture : la caméra regarde le livre d'en haut et le livre à feuilleter se superpose exactement au livre 3D, du téléphone au grand écran, sans toucher les barres");
+}
+
 
 {
   const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");

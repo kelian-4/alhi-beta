@@ -4,7 +4,6 @@ import BookPage from "../components/BookPage.astro";
 import "../styles/book.css";
 import { filiereLabel } from "../lib/labels.mjs";
 import { PREFACE_TITLE, prefaceParagraphs } from "../lib/book-text.mjs";
-import { buildShelfRows } from "../lib/shelf.mjs";
 import { loadPeriods, loadPeriodData } from "../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
@@ -82,58 +81,25 @@ function buildBook(period: string) {
 
 const periods = loadPeriods().slice().sort();
 const books = periods.map(buildBook);
-const shelfRows = buildShelfRows(periods);
 ---
 
-<Layout title="Livre des promotions" protected={true} navActive="book" fullBleed={true} hideFooter={true}>
-  <div class="library" id="library" data-mode="shelf" style={`--rows:${shelfRows.length}`}>
-    <div class="lib-room">
-      <div class="lib-wall"></div>
-      <div class="lib-sign" aria-hidden="true">Archives · Promotions</div>
-
-      <div class="lib-case" role="group" aria-label="Bibliothèque des promotions">
+<Layout title="Livre des promotions" protected={true} navActive="book" navTheme="wood" fullBleed={true} hideFooter={true}>
+  <div class="library" id="library" data-mode="shelf" data-gl="pending">
+    <div class="lib-list" role="group" aria-label="Livres des promotions">
+      <p class="lib-list-title">Choisis une promotion</p>
+      <ul>
         {
-          shelfRows.map((row) => (
-            <div class="lib-row">
-              <div class="lib-books">
-                {
-                  row.items.map((item: any) =>
-                    item.type === "promo" ? (
-                      <button
-                        type="button"
-                        class="book-spine"
-                        data-period={item.period}
-                        data-variant={item.variant}
-                        style={`--w:${item.w};--h:${item.h}`}
-                        aria-label={`Prendre le livre de la promotion ${item.period}`}
-                      >
-                        <span class="spine-band" aria-hidden="true" />
-                        <span class="spine-title">{item.period}</span>
-                        <span class="spine-band" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span
-                        class={`lib-filler${item.band ? " has-band" : ""}`}
-                        style={`--w:${item.w};--h:${item.h};--c:${item.color}`}
-                        aria-hidden="true"
-                      />
-                    )
-                  )
-                }
-              </div>
-              <div class="lib-plank"></div>
-            </div>
+          periods.map((period) => (
+            <li>
+              <button type="button" data-period={period} aria-label={`Ouvrir le livre de la promotion ${period}`}>
+                <span class="lib-list-eyebrow">Promotion</span>
+                <span class="lib-list-period">{period}</span>
+              </button>
+            </li>
           ))
         }
-      </div>
-
-      <div class="lib-table" aria-hidden="true"></div>
-      <div class="lib-glow" aria-hidden="true"></div>
+      </ul>
     </div>
-
-    <div class="lib-desk" aria-hidden="true"></div>
-    <p class="lib-hint">Choisis un livre sur l'étagère</p>
-
     <div class="book-stage" id="book-stage" tabindex="-1"></div>
 
     <button type="button" class="lib-return" id="book-return" aria-label="Reposer le livre sur l'étagère">

@@ -8,6 +8,7 @@ interface Props {
   hideFooter?: boolean;
   hideNav?: boolean;
   navActive?: "book" | "museum" | "cours" | null;
+  navTheme?: "wood" | null;
 }
 
 const {
@@ -17,6 +18,7 @@ const {
   hideFooter = false,
   hideNav = false,
   navActive = null,
+  navTheme = null,
 } = Astro.props;
 const base = import.meta.env.BASE_URL;
 ---
@@ -46,7 +48,7 @@ const base = import.meta.env.BASE_URL;
 
     {
       isProtected && !hideNav && (
-        <div class="nav">
+        <div class={navTheme ? `nav nav--${navTheme}` : "nav"}>
           <a href={`${base}/home`} aria-label="Archive ALI - accueil">
             <img src={`${base}/logo.png`} alt="Africa Leadership Higher Institute" />
           </a>

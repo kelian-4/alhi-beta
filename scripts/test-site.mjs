@@ -56,7 +56,7 @@ const codeOf = (files) => files.map((f) => fs.readFileSync(f, "utf8")).join("\n"
 {
   const book = page("book");
   for (const id of periods) {
-    assert.ok(new RegExp(`class="[^"]*book-spine[^"]*"[^>]*data-period="${id}"|data-period="${id}"[^>]*class="[^"]*book-spine`).test(book), `étagère : un dos de livre pour ${id}`);
+    assert.ok(new RegExp(`<button[^>]*data-period="${id}"[^>]*aria-label="Ouvrir le livre de la promotion ${id}"`).test(book), `liste des promotions : un bouton pour ${id}`);
     assert.ok(new RegExp(`class="book-source"[^>]*data-period="${id}"|data-period="${id}"[^>]*class="book-source"`).test(book), `livre de ${id}`);
   }
   const js = codeOf(scriptFiles(book));
@@ -65,7 +65,10 @@ const codeOf = (files) => files.map((f) => fs.readFileSync(f, "utf8")).join("\n"
   const lazy = [...js.matchAll(/import\(["'](\.\/library3d\.[^"']+\.js)["']\)/g)].map((m) => m[1]);
   const chunkCode = fs.readFileSync(path.join(dist, "_astro", lazy[0].replace("./", "")), "utf8");
   assert.ok(/import\s*["']\.\/[^"']+\.js["']|from\s*["']\.\/[^"']+\.js["']/.test(chunkCode), "le chunk 3D est bien un module séparé");
-  ok("étagère : un dos de livre et un livre par promotion, lien direct ?promo=");
+  assert.ok(!/lib-room|book-spine|lib-desk|lib-case/.test(book), "plus aucun reste de l'étagère CSS dans la page");
+  assert.ok(/class="nav nav--wood"/.test(book), "la barre de navigation du Book a le thème bois");
+  assert.ok(!/class="nav nav--wood"/.test(page("home")) && !/class="nav nav--wood"/.test(page("cours")), "le thème bois reste propre à la page Book");
+  ok("Book : un bouton et un livre par promotion, plus d'étagère CSS, barre de navigation bois uniquement sur cette page, lien direct ?promo=");
 }
 
 {

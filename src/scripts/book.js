@@ -4,7 +4,7 @@ const library = document.getElementById("library");
 const wrap = library;
 const stage = document.getElementById("book-stage");
 const sources = document.getElementById("book-sources");
-const spines = Array.from(document.querySelectorAll(".book-spine"));
+const list = document.getElementById("lib-list");
 const returnBtn = document.getElementById("book-return");
 const prevBtn = document.getElementById("book-prev");
 const nextBtn = document.getElementById("book-next");
@@ -14,7 +14,6 @@ const results = document.getElementById("book-results");
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FLIP_TIME = reduceMotion ? 1 : 900;
-const FLIGHT_TIME = 1800;
 
 const normalize = (value) =>
   String(value)
@@ -28,6 +27,7 @@ let flip = null;
 let people = [];
 let pendingKey = null;
 let highlightTimer = null;
+let gl = null;
 
 function setMode(next) {
   mode = next;
@@ -155,163 +155,71 @@ function closeBook() {
   stage.replaceChildren();
 }
 
-function coverRect() {
-  const r = container().getBoundingClientRect();
-  if (flip.getOrientation() === "portrait") return r;
-  return { left: r.left + r.width / 4, top: r.top, width: r.width / 2, height: r.height };
+function placeStage() {
+  if (!gl) return;
+  const r = gl.reading();
+  stage.style.left = `${r.cx}px`;
+  stage.style.top = `${r.cy}px`;
+  stage.style.width = `${r.stageWidth}px`;
+  if (flip) flip.update();
 }
 
-function buildFly(tab, period, target, spine) {
-  const box = library.getBoundingClientRect();
-  const style = getComputedStyle(library);
-  const P = parseFloat(style.perspective) || 1800;
-  const [ox, oy] = style.perspectiveOrigin.split(" ").map(parseFloat);
-
-  const W = target.width;
-  const H = target.height;
-  const st = spine.height / H;
-  const T = spine.width / st;
-
-  const s0 = (st * P) / (P + (st * W) / 2);
-  const m0 = st / s0;
-  const se = P / (P + T / 2);
-
-  const spineCenter = { x: spine.left - box.left + spine.width / 2, y: spine.top - box.top + spine.height / 2 };
-  const targetCenter = { x: target.left - box.left + W / 2, y: target.top - box.top + H / 2 };
-  const start = { x: ox + (spineCenter.x - ox) / m0, y: oy + (spineCenter.y - oy) / m0 };
-  const end = { x: ox + (targetCenter.x - ox) * se, y: oy + (targetCenter.y - oy) * se };
-
-  const el = document.createElement("div");
-  el.className = "fly";
-  Object.assign(el.style, {
-    width: T + "px",
-    height: H + "px",
-    left: targetCenter.x - T / 2 + "px",
-    top: targetCenter.y - H / 2 + "px",
-  });
-
-  const spineFace = tab.cloneNode(true);
-  spineFace.removeAttribute("aria-label");
-  spineFace.setAttribute("aria-hidden", "true");
-  spineFace.tabIndex = -1;
-  spineFace.classList.add("fly-face");
-  Object.assign(spineFace.style, {
-    visibility: "visible",
-    width: spine.width + "px",
-    height: spine.height + "px",
-    left: (T - spine.width) / 2 + "px",
-    top: (H - spine.height) / 2 + "px",
-    transform: "translateZ(" + W / 2 + "px) scale(" + 1 / st + ")",
-  });
-
-  const cover = sources.querySelector('[data-period="' + period + '"] .book-cover');
-  const coverFace = cover.cloneNode(true);
-  coverFace.classList.add("fly-face");
-  Object.assign(coverFace.style, {
-    width: W + "px",
-    height: H + "px",
-    left: (T - W) / 2 + "px",
-    top: "0px",
-    transform: "translateX(" + T / 2 + "px) rotateY(90deg)",
-  });
-
-  el.append(spineFace, coverFace);
-  library.appendChild(el);
-
-  const sx = start.x - targetCenter.x;
-  const sy = start.y - targetCenter.y;
-  const mid = s0 + (1 - s0) * 0.5;
-  const at = (x, y, z, k, r) => "translate3d(" + x + "px, " + y + "px, " + z + "px) scale3d(" + k + ", " + k + ", " + k + ") rotateY(" + r + "deg)";
-  const keyframes = [
-    { transform: at(sx, sy, 0, s0, 0), offset: 0 },
-    { transform: at(sx, sy, 240, s0, 0), offset: 0.22 },
-    { transform: at(sx * 0.5, sy * 0.5 - 40, 340, mid, -55), offset: 0.6 },
-    { transform: at(end.x - targetCenter.x, end.y - targetCenter.y, 0, se, -90), offset: 1 },
-  ];
-  return { el, keyframes };
+function clearStage() {
+  stage.style.removeProperty("left");
+  stage.style.removeProperty("top");
+  stage.style.removeProperty("width");
 }
 
-function restRect(tab) {
-  const room = library.querySelector(".lib-room");
-  room.style.transition = "none";
-  room.style.transform = "none";
-  const rect = tab.getBoundingClientRect();
-  void room.offsetHeight;
-  room.style.transform = "";
-  void room.offsetHeight;
-  room.style.transition = "";
-  return rect;
+function openCover() {
+  window.setTimeout(() => {
+    if (mode === "reading" && flip && flip.getCurrentPageIndex() === 0) flip.flipNext();
+  }, reduceMotion ? 0 : 500);
 }
 
-async function fly(tab, period, target, direction, spine) {
-  const { el, keyframes } = buildFly(tab, period, target, spine);
-  const animation = el.animate(keyframes, {
-    duration: FLIGHT_TIME,
-    easing: "cubic-bezier(0.45, 0.05, 0.25, 1)",
-    fill: "both",
-    direction,
-  });
-  try {
-    await animation.finished;
-  } catch (e) {
-    animation.cancel();
-  }
-  el.remove();
-}
-
-async function takeBook(tab) {
-  if (mode !== "shelf") return;
-  const period = tab.dataset.period;
-  if (gl) return takeBook3d(tab, period);
-  const spine = tab.getBoundingClientRect();
+async function takeBook(period) {
+  if (mode !== "shelf" || !period) return;
   setMode("taking");
   openBook(period);
-  current = { tab, period };
-  await frames(3);
-  if (reduceMotion) {
-    tab.style.visibility = "hidden";
+  current = { period };
+  if (gl) {
+    const arrived = await gl.take(period);
+    if (!arrived) {
+      closeBook();
+      current = null;
+      setMode("shelf");
+      return;
+    }
+    placeStage();
+    await frames(2);
+    setMode("reading");
+    window.setTimeout(() => gl && current && gl.setBookVisible(period, false), 280);
   } else {
-    const flight = fly(tab, period, coverRect(), "normal", spine);
-    tab.style.visibility = "hidden";
-    await flight;
+    await frames(2);
+    setMode("reading");
   }
-  setMode("reading");
   stage.focus({ preventScroll: true });
-}
-
-async function takeBook3d(tab, period) {
-  setMode("taking");
-  openBook(period);
-  current = { tab, period };
-  await gl.take(period);
-  await frames(2);
-  setMode("reading");
-  stage.focus({ preventScroll: true });
+  openCover();
 }
 
 async function putBack() {
   if (mode !== "reading" || !current) return;
-  const { tab, period } = current;
+  const { period } = current;
   searchInput.value = "";
   hideResults();
   container().classList.add("is-fresh");
   flip.turnToPage(0);
   refresh();
   await frames(2);
-  if (gl) {
-    setMode("returning");
-    await gl.putBack(period);
-  } else {
-    const target = coverRect();
-    const spine = restRect(tab);
-    setMode("returning");
-    if (!reduceMotion) await fly(tab, period, target, "reverse", spine);
-    tab.style.visibility = "";
-  }
+  if (gl) gl.setBookVisible(period, true);
+  setMode("returning");
+  if (gl) await gl.putBack(period);
+  else await new Promise((resolve) => window.setTimeout(resolve, 380));
   closeBook();
+  clearStage();
   current = null;
   setMode("shelf");
-  tab.focus({ preventScroll: true });
+  const button = list.querySelector(`button[data-period="${period}"]`);
+  if (button) button.focus({ preventScroll: true });
 }
 
 function jumpTo(page) {
@@ -406,56 +314,44 @@ document.addEventListener("keydown", (event) => {
   else if (event.key === "Escape") putBack();
 });
 
-spines.forEach((tab) => tab.addEventListener("click", () => takeBook(tab)));
 returnBtn.addEventListener("click", putBack);
 
-const wanted = new URLSearchParams(window.location.search).get("promo");
-const wantedSpine = wanted ? Array.from(spines).find((tab) => tab.dataset.period === wanted) : null;
-if (wantedSpine) window.setTimeout(() => takeBook(wantedSpine), 500);
+const buttons = Array.from(list.querySelectorAll("button[data-period]"));
+buttons.forEach((button) => button.addEventListener("click", () => takeBook(button.dataset.period)));
 
-let gl = null;
+window.addEventListener("resize", () => {
+  if (gl && mode === "reading") placeStage();
+});
 
 const startGl = async () => {
   const host = document.createElement("div");
   host.className = "lib-gl-host";
   library.prepend(host);
   try {
-    const periods = Array.from(new Set(spines.map((tab) => tab.dataset.period))).sort();
+    const periods = buttons.map((button) => button.dataset.period).sort();
     const module = await import("./library3d.js");
     const instance = await module.startLibrary({ library, host, periods });
-    if (!instance) {
-      host.remove();
-      return;
-    }
+    if (!instance) throw new Error("WebGL indisponible");
     gl = instance;
     const hint = document.createElement("p");
     hint.className = "lib-gl-hint";
     hint.textContent = "Choisis un livre sur l'étagère";
     library.append(hint);
-    const access = document.createElement("ul");
-    access.className = "sr-only";
-    access.setAttribute("aria-label", "Livres des promotions");
-    for (const period of periods) {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = `Ouvrir le livre ${period}`;
-      button.addEventListener("click", () => takeBook(spines.find((tab) => tab.dataset.period === period)));
-      button.addEventListener("focus", () => gl.setHover(period));
+    buttons.forEach((button) => {
+      button.addEventListener("focus", () => gl.setHover(button.dataset.period));
       button.addEventListener("blur", () => gl.setHover(null));
-      item.append(button);
-      access.append(item);
-    }
-    library.append(access);
-    library.addEventListener("library:pick", (event) => takeBook(spines.find((tab) => tab.dataset.period === event.detail)));
+    });
+    library.addEventListener("library:pick", (event) => takeBook(event.detail));
     library.addEventListener("library:hover", (event) => {
       hint.textContent = event.detail ? `Livre ${event.detail} · clique pour le prendre` : "Choisis un livre sur l'étagère";
     });
   } catch (error) {
     gl = null;
     host.remove();
-    console.error("Bibliothèque 3D indisponible, étagère simple conservée", error);
+    library.dataset.gl = "off";
+    console.error("Bibliothèque 3D indisponible, liste simple des promotions", error);
   }
+  const wanted = new URLSearchParams(window.location.search).get("promo");
+  if (wanted && buttons.some((button) => button.dataset.period === wanted)) window.setTimeout(() => takeBook(wanted), 500);
 };
-if ("requestIdleCallback" in window) window.requestIdleCallback(startGl, { timeout: 1500 });
-else window.setTimeout(startGl, 400);
+startGl();

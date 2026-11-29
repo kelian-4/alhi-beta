@@ -571,6 +571,28 @@ a { color: inherit; }
 .nav .out:hover { background: var(--color-red); }
 @media (max-width: 720px) { .nav nav { display: none; } }
 
+.nav--wood {
+  background: linear-gradient(180deg, rgba(62, 39, 24, 0.88), rgba(34, 21, 13, 0.92));
+  border: 1px solid rgba(217, 183, 110, 0.5);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 226, 180, 0.2), 0 22px 45px -12px rgba(0, 0, 0, 0.75);
+  color: #f0e4c6;
+}
+.nav--wood img { box-sizing: content-box; height: 26px; padding: 4px 10px; background: #f3ead6; border-radius: 999px; }
+.nav--wood nav { border-left-color: rgba(217, 183, 110, 0.35); }
+.nav--wood nav a { color: #f0e4c6; }
+.nav--wood nav a::after { background: #d9b76e; }
+.nav--wood nav a:hover, .nav--wood nav a.active { color: #f3d089; }
+.nav--wood .out { background: linear-gradient(180deg, #e0c07a, #b8913f); color: #2a1a0c; }
+.nav--wood .out:hover { background: linear-gradient(180deg, #f3d089, #d9b76e); }
+@media (max-width: 720px) {
+  .nav--wood { gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 0.7rem; }
+  .nav--wood nav { display: flex; gap: 0.7rem; padding-left: 0.7rem; }
+  .nav--wood nav a { font-size: 0.62rem; letter-spacing: 0.05em; }
+  .nav--wood .out { padding: 0.5rem 0.8rem; font-size: 0.62rem; }
+  .nav--wood img { height: 22px; padding: 3px 7px; }
+}
+@media (max-width: 440px) { .nav--wood nav a:first-child { display: none; } }
+
 .hero2 {
   position: relative;
   display: flex;

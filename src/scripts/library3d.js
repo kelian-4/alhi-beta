@@ -8,20 +8,19 @@ import { FLOOR_TONES } from "../museum/data/roomStyle.ts";
 import {
   BASE_VIEW,
   CASE,
-  COVER_OPEN,
   FRONT_Z,
   HOVER_PULL,
   LAMP,
   PROMO,
   TABLE,
-  TABLE_VIEW,
   TIMES,
   applyBasis,
+  baseViewFor,
   catmull,
   flightPoints,
   lyingBasis,
   planLibrary,
-  viewFor,
+  readingLayout,
 } from "../lib/library3d-plan.mjs";
 
 function mulberry(seed) {
@@ -325,7 +324,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   }
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0x2b211a, roughness: 1 }));
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, 3.4, 3);
+  ceiling.position.set(0, 6, 3);
   root.add(ceiling);
 
   const wainscot = woodMaterial(woodV, 1.4, 1.1, 0x9b826b);
@@ -364,7 +363,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
       const dark = cached(`dark|${book.color}`, () => new THREE.MeshStandardMaterial({ color: shade(book.color, 0.45), roughness: 0.85 }));
       const mesh = new THREE.Mesh(unitBox, [cover, cover, edgeMaterial, dark, spine, edgeMaterial]);
       mesh.scale.set(book.w, book.h, book.d);
-      mesh.position.set(book.x, row.floor + (book.h / 2) * Math.cos(book.tilt), FRONT_Z - book.d / 2 + book.pull);
+      mesh.position.set(book.x, book.y, FRONT_Z - book.d / 2 + book.pull);
       mesh.rotation.z = -book.tilt;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -373,7 +372,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   }
 
   const heroes = new Map();
-  const heroColor = ["#7a1f31", "#5b2330", "#2a3a33", "#35405a"];
+  const heroColor = ["#b3263f", "#a31f34", "#1e5c48", "#23407d"];
   plan.promos.forEach((promo, index) => {
     const color = heroColor[index % heroColor.length];
     const t = PROMO.thickness;
@@ -401,14 +400,11 @@ export async function startLibrary({ library, host, periods, onReady }) {
     spine.position.set(0, 0, d / 2 - 0.0005);
     spine.scale.set(1, 1, 0.6);
     spineMat.side = THREE.DoubleSide;
-    const pivot = new THREE.Group();
-    pivot.position.set(t / 2 - c / 2, 0, d / 2);
-    group.add(pivot);
-    add(new THREE.Mesh(new THREE.BoxGeometry(c, h, d), [frontMat, endpaperMaterial, leather, leather, leather, leather]), pivot).position.set(0, 0, -d / 2);
+    add(new THREE.Mesh(new THREE.BoxGeometry(c, h, d), [frontMat, endpaperMaterial, leather, leather, leather, leather])).position.set(t / 2 - c / 2, 0, 0);
     const start = flightPointsFor(promo);
     group.position.set(...start.start);
     root.add(group);
-    heroes.set(promo.period, { promo, group, pivot, glow, state: "shelf", hover: 0, hoverTween: null, flight: start });
+    heroes.set(promo.period, { promo, group, glow, state: "shelf", hover: 0, hoverTween: null, flight: start });
   });
 
   function flightPointsFor(promo) {
@@ -461,6 +457,10 @@ export async function startLibrary({ library, host, periods, onReady }) {
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 4;
   scene.add(keyLight, keyLight.target);
+  const promoLight = new THREE.SpotLight(0xffe2b0, 14, 6, 0.42, 0.75, 1.6);
+  promoLight.position.set(0, 2.3, 2.1);
+  promoLight.target.position.set(0, plan.promos[0] ? plan.promos[0].floor + PROMO.height / 2 : 1.3, 0);
+  scene.add(promoLight, promoLight.target);
   const windowLight = new THREE.DirectionalLight(0x9bb4e8, 0.45);
   windowLight.position.set(4, 2.5, 2);
   scene.add(windowLight);
@@ -488,11 +488,12 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const standing = new THREE.Quaternion();
 
   const cam = { k: 0, sway: 0, size: { w: 1, h: 1 } };
-  const view = (aspect, source) => viewFor(aspect, source);
+  const upBase = new THREE.Vector3(0, 1, 0);
+  const upReading = new THREE.Vector3(0, 0, -1);
   function applyCamera(time) {
     const aspect = cam.size.w / cam.size.h;
-    const a = view(aspect, BASE_VIEW);
-    const b = view(aspect, { ...TABLE_VIEW, span: 1.2 });
+    const a = baseViewFor(aspect);
+    const b = readingLayout(cam.size.w, cam.size.h);
     const k = cam.k;
     const lerp = (x, y) => x + (y - x) * k;
     const sway = reduce ? 0 : 1 - k;
@@ -501,6 +502,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
     camera.fov = lerp(a.fov, b.fov);
     camera.aspect = aspect;
     camera.position.set(lerp(a.position[0], b.position[0]) + dx, lerp(a.position[1], b.position[1]) + dy, lerp(a.position[2], b.position[2]));
+    camera.up.copy(upBase).lerp(upReading, k).normalize();
     camera.lookAt(lerp(a.target[0], b.target[0]), lerp(a.target[1], b.target[1]), lerp(a.target[2], b.target[2]));
     camera.updateProjectionMatrix();
   }
@@ -530,8 +532,9 @@ export async function startLibrary({ library, host, periods, onReady }) {
       }
       attr.needsUpdate = true;
     }
+    const pulse = reduce ? 0.3 : 0.3 + 0.15 * Math.sin(time * 0.0022);
     for (const hero of heroes.values()) {
-      const glowWanted = state.hovered === hero.promo.period && hero.state === "shelf" ? 0.45 : 0;
+      const glowWanted = hero.state !== "shelf" ? 0 : state.hovered === hero.promo.period ? 0.75 : pulse;
       for (const material of hero.glow) {
         material.emissive.setRGB(glowWanted * 0.55, glowWanted * 0.38, glowWanted * 0.14);
       }
@@ -594,7 +597,6 @@ export async function startLibrary({ library, host, periods, onReady }) {
     const pos = hero.group.position;
     const flight = { t: 0 };
     const quat = hero.group.quaternion;
-    const open = { angle: 0 };
     return new Promise((resolve) => {
       const tl = gsap.timeline({
         onComplete: () => {
@@ -616,10 +618,10 @@ export async function startLibrary({ library, host, periods, onReady }) {
           quat.slerpQuaternions(standing, lying, ease(Math.min(1, flight.t / 0.85)));
         },
       }, "fly");
-      tl.to(cam, { k: 1, duration: TIMES.flight + TIMES.land * 0.6, ease: "power2.inOut" }, "fly");
-      tl.to(pos, { y: f.end[1] + 0.012, duration: TIMES.land, ease: "power3.in" });
-      tl.to(pos, { y: f.end[1], duration: 0.22, ease: "bounce.out" });
-      tl.to(open, { angle: COVER_OPEN, duration: TIMES.open, ease: "power2.inOut", onUpdate: () => (hero.pivot.rotation.y = open.angle) }, "+=0.12");
+      tl.to(cam, { k: 1, duration: TIMES.flight + TIMES.land + TIMES.zoom, ease: "power2.inOut" }, "fly");
+      tl.addLabel("land", `fly+=${TIMES.flight}`);
+      tl.to(pos, { y: f.end[1] + 0.012, duration: TIMES.land, ease: "power3.in" }, "land");
+      tl.to(pos, { y: f.end[1], duration: 0.22, ease: "bounce.out" }, ">");
     });
   }
 
@@ -631,7 +633,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
     const pos = hero.group.position;
     const flight = { t: 1 };
     const quat = hero.group.quaternion;
-    const open = { angle: hero.pivot.rotation.y };
+    hero.group.visible = true;
     return new Promise((resolve) => {
       const tl = gsap.timeline({
         onComplete: () => {
@@ -640,7 +642,6 @@ export async function startLibrary({ library, host, periods, onReady }) {
           resolve(true);
         },
       });
-      tl.to(open, { angle: 0, duration: TIMES.open * 0.75, ease: "power2.inOut", onUpdate: () => (hero.pivot.rotation.y = open.angle) });
       tl.to(pos, { y: f.above[1], duration: TIMES.land, ease: "power2.out" });
       tl.add("fly");
       tl.to(flight, {
@@ -659,7 +660,27 @@ export async function startLibrary({ library, host, periods, onReady }) {
     });
   }
 
+  function setBookVisible(period, visible) {
+    const hero = heroes.get(period);
+    if (hero) hero.group.visible = visible;
+  }
+
+  function reading() {
+    const rect = host.getBoundingClientRect();
+    const layout = readingLayout(rect.width, rect.height);
+    const stageWidth = layout.stageWidth * rect.width;
+    return {
+      landscape: layout.landscape,
+      cx: layout.cover.cx * rect.width,
+      cy: layout.cover.cy * rect.height,
+      coverWidth: layout.cover.w * rect.width,
+      coverHeight: layout.cover.h * rect.height,
+      stageWidth,
+    };
+  }
+
   library.dataset.gl = "on";
-  onReady?.({ take, putBack, setHover, pause: (value) => (state.paused = value), state });
-  return { take, putBack, setHover, pause: (value) => (state.paused = value), state, renderer };
+  const api = { take, putBack, setHover, setBookVisible, reading, pause: (value) => (state.paused = value), state };
+  onReady?.(api);
+  return { ...api, renderer };
 }
