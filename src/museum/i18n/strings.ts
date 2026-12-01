@@ -32,7 +32,6 @@ const fr = {
   },
   library: {
     name: 'Bibliothèque',
-    soon: 'Bientôt ouverte',
   },
   hall: {
     caption: 'Hall des promotions',
@@ -112,7 +111,6 @@ const en: Strings = {
   },
   library: {
     name: 'Library',
-    soon: 'Opening soon',
   },
   hall: {
     caption: 'Hall of the classes',

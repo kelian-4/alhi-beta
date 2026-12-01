@@ -1,3 +1,4 @@
+import { coverImage } from "../lib/cover-art.mjs";
 import { PageFlip } from "page-flip/dist/js/page-flip.module.js";
 
 const library = document.getElementById("library");
@@ -109,6 +110,16 @@ function openBook(period) {
   stage.replaceChildren(book);
 
   const pages = Array.from(source.querySelectorAll(".book-page")).map((el) => el.cloneNode(true));
+  const order = Array.from(list.querySelectorAll("button[data-period]"), (button) => button.dataset.period).sort();
+  const coverIndex = Math.max(0, order.indexOf(period));
+  for (const el of pages) {
+    if (!el.classList.contains("book-cover")) continue;
+    const art = document.createElement("img");
+    art.className = "book-cover-art";
+    art.alt = "";
+    art.src = coverImage(el.classList.contains("book-cover-back") ? "back" : "front", { period, index: coverIndex });
+    el.replaceChildren(art);
+  }
   people = Array.from(source.querySelectorAll(".person")).map((el) => ({
     key: el.dataset.key,
     name: el.dataset.name,
@@ -121,9 +132,9 @@ function openBook(period) {
     width: 440,
     height: 600,
     size: "stretch",
-    minWidth: 260,
+    minWidth: 150,
     maxWidth: 640,
-    minHeight: 354,
+    minHeight: 205,
     maxHeight: 873,
     showCover: true,
     usePortrait: true,

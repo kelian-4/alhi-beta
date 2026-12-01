@@ -235,6 +235,34 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
 }
 
 {
+  const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");
+  const book = fs.readFileSync(path.join(PROJECT, "src", "scripts", "book.js"), "utf8");
+  const art = fs.readFileSync(path.join(PROJECT, "src", "lib", "cover-art.mjs"), "utf8");
+  const component = fs.readFileSync(path.join(PROJECT, "src", "components", "BookPage.astro"), "utf8");
+  assert.ok(/import \{[^}]*coverCanvas[^}]*\} from "\.\.\/lib\/cover-art\.mjs"/.test(gl), "le livre 3D dessine sa couverture avec le module partagé");
+  assert.ok(/import \{ coverImage \} from "\.\.\/lib\/cover-art\.mjs"/.test(book) && /coverImage\(/.test(book), "le livre à feuilleter utilise la même couverture");
+  assert.ok(!/function coverCanvas/.test(gl) && !/function coverCanvas/.test(book), "une seule définition de la couverture");
+  assert.ok(!/book-cover-logo|book-cover-frame|book-cover-title/.test(component), "plus de seconde couverture dessinée en HTML");
+  const w = Number(art.match(/export function coverCanvas[\s\S]*?const w = (\d+);/)[1]);
+  const h = Number(art.match(/export function coverCanvas[\s\S]*?const h = (\d+);/)[1]);
+  assert.ok(Math.abs(w / h - 440 / 600) < 0.002, `la couverture ${w}×${h} doit avoir les proportions des pages (440×600)`);
+  assert.ok(/minWidth: 150/.test(book) && !/minWidth: 260/.test(book), "pages assez petites pour la double page sur téléphone");
+  ok("couverture : un seul dessin partagé par le livre 3D et le livre à feuilleter, aux proportions des pages ; double page possible sur téléphone");
+}
+
+{
+  const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");
+  assert.ok(!/PCFSoftShadowMap/.test(gl) && /PCFShadowMap/.test(gl), "type d'ombre supprimé de three");
+  assert.ok(!/RoomEnvironment|PMREMGenerator/.test(gl), "plus de calcul d'environnement de pièce au démarrage");
+  assert.ok(/InstancedMesh/.test(gl) && !/caseGroup\.add\(mesh\)\s*;\s*\}\s*\}/.test(gl), "les livres de l'étagère sont regroupés par matériau");
+  assert.ok(/shadowMap\.autoUpdate = false/.test(gl) && /shadowMap\.needsUpdate = true/.test(gl), "ombres recalculées seulement quand quelque chose bouge");
+  const drawCalls = new Set(plan.rows.flatMap((r) => r.books).map((b) => `${b.color}|${b.band}|${b.seed % 2}`)).size;
+  const total = plan.rows.reduce((n, r) => n + r.books.length, 0);
+  assert.ok(drawCalls <= 60 && total >= 350, `${total} livres en ${drawCalls} groupes`);
+  ok(`performance : ${total} livres en ${drawCalls} groupes, ombres figées au repos, plus d'environnement de pièce, plus d'avertissement three`);
+}
+
+{
   const book = fs.readFileSync(path.join(PROJECT, "src", "scripts", "book.js"), "utf8");
   const page = fs.readFileSync(path.join(PROJECT, "src", "pages", "book.astro"), "utf8");
   const wanted = [...book.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]);
@@ -292,7 +320,7 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
   const norm = (a) => a.map((v) => v / Math.hypot(...a));
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const sizes = [[1355, 670], [1920, 1080], [1366, 768], [1024, 768], [768, 1024], [820, 1180], [390, 760], [360, 640], [412, 915]];
+  const sizes = [[1355, 670], [1920, 1080], [1366, 768], [1024, 768], [768, 1024], [820, 1180], [390, 760], [360, 640], [412, 915], [320, 568], [280, 600]];
   for (const [w, h] of sizes) {
     const layout = P.readingLayout(w, h);
     const f = norm(sub(layout.target, layout.position));
@@ -324,14 +352,16 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
     assert.ok(layout.cover.cy * h - (layout.cover.h * h) / 2 >= 0.16 * h, `le livre touche la barre du haut à ${label}`);
     assert.ok(layout.cover.cy * h + (layout.cover.h * h) / 2 <= 0.9 * h, `le livre touche les commandes du bas à ${label}`);
     if (layout.landscape) {
-      assert.ok(layout.cover.w * w >= 260 - 1e-6, `page trop étroite pour le livre à ${label}`);
+      assert.ok(layout.cover.w * w >= 150 - 1e-6, `page trop étroite pour le livre à ${label}`);
       near(layout.stageWidth, layout.cover.w * 2, 1e-3);
     } else {
       near(layout.stageWidth, layout.cover.w, 1e-3);
     }
   }
   assert.equal(P.readingLayout(1355, 670).landscape, true, "grand écran : double page");
-  assert.equal(P.readingLayout(390, 760).landscape, false, "téléphone : page simple");
+  assert.equal(P.readingLayout(390, 760).landscape, true, "téléphone : double page, comme sur grand écran");
+  assert.equal(P.readingLayout(320, 568).landscape, true, "petit téléphone : double page");
+  assert.equal(P.readingLayout(280, 600).landscape, false, "écran minuscule : page simple faute de place");
   assert.ok(P.readingLayout(1355, 670).cover.h >= 0.7, "le livre remplit l'écran");
   ok("lecture : la caméra regarde le livre d'en haut et le livre à feuilleter se superpose exactement au livre 3D, du téléphone au grand écran, sans toucher les barres");
 }

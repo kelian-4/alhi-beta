@@ -18,34 +18,11 @@ const initials = (name: string) =>
 ---
 
 {
-  page.type === "cover" && (
-    <div class="book-page book-cover" data-density="hard">
-      <div class="book-inner">
-      <div class="book-cover-frame">
-        <img class="book-cover-logo" src={`${base}/logo.png`} alt="" />
-        <p class="book-cover-eyebrow">Archive</p>
-        <h2 class="book-cover-title">
-          Promotion
-          <span>{period}</span>
-        </h2>
-        <p class="book-cover-foot">Africa Leadership Higher Institute</p>
-      </div>
-      </div>
-    </div>
-  )
+  page.type === "cover" && <div class="book-page book-cover" data-density="hard" aria-hidden="true"></div>
 }
 
 {
-  page.type === "back" && (
-    <div class="book-page book-cover book-cover-back" data-density="hard">
-      <div class="book-inner">
-      <div class="book-cover-frame">
-        <img class="book-cover-logo" src={`${base}/logo.png`} alt="" />
-        <p class="book-cover-foot">Africa Leadership Higher Institute</p>
-      </div>
-      </div>
-    </div>
-  )
+  page.type === "back" && <div class="book-page book-cover book-cover-back" data-density="hard" aria-hidden="true"></div>
 }
 
 {

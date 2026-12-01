@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { gsap } from "gsap";
 import woodUrl from "../assets/library/wood.webp";
 import woodHorizontalUrl from "../assets/library/wood-h.webp";
+import { coverCanvas, heroColors, leatherCanvas, makeCanvas, mulberry, pageEdgeCanvas, spineCanvas } from "../lib/cover-art.mjs";
 import { createParquetTexture } from "../museum/scene/parquet.ts";
 import { FLOOR_TONES } from "../museum/data/roomStyle.ts";
 import {
@@ -23,29 +23,11 @@ import {
   readingLayout,
 } from "../lib/library3d-plan.mjs";
 
-function mulberry(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function shade(hex, amount) {
   const value = parseInt(hex.slice(1), 16);
   const channel = (shift) => Math.max(0, Math.min(255, Math.round(((value >> shift) & 255) * amount)));
   return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
 }
-
-const makeCanvas = (w, h) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  return canvas;
-};
 
 function tex(canvas, anisotropy, repeat) {
   const texture = new THREE.CanvasTexture(canvas);
@@ -56,149 +38,6 @@ function tex(canvas, anisotropy, repeat) {
     texture.repeat.set(repeat[0], repeat[1]);
   }
   return texture;
-}
-
-function leatherCanvas(color, seed, size = 128) {
-  const canvas = makeCanvas(size, size);
-  const ctx = canvas.getContext("2d");
-  const rand = mulberry(seed);
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < size * 14; i++) {
-    ctx.fillStyle = `rgba(${rand() > 0.5 ? "255,240,220" : "0,0,0"},${0.04 + rand() * 0.08})`;
-    ctx.fillRect(rand() * size, rand() * size, 1 + rand() * 2.2, 1 + rand() * 1.4);
-  }
-  return canvas;
-}
-
-function goldGradient(ctx, y, thickness) {
-  const g = ctx.createLinearGradient(0, y, 0, y + thickness);
-  g.addColorStop(0, "#f2d894");
-  g.addColorStop(0.5, "#c9a24f");
-  g.addColorStop(1, "#8d6a2a");
-  return g;
-}
-
-function spineCanvas({ color, band, title, seed }) {
-  const width = 128;
-  const height = 512;
-  const canvas = makeCanvas(width, height);
-  const ctx = canvas.getContext("2d");
-  const rand = mulberry(seed);
-  ctx.drawImage(leatherCanvas(color, seed, 128), 0, 0, width, height);
-  const round = ctx.createLinearGradient(0, 0, width, 0);
-  round.addColorStop(0, "rgba(0,0,0,0.5)");
-  round.addColorStop(0.2, "rgba(255,255,255,0.1)");
-  round.addColorStop(0.42, "rgba(255,255,255,0.18)");
-  round.addColorStop(0.7, "rgba(0,0,0,0.05)");
-  round.addColorStop(1, "rgba(0,0,0,0.55)");
-  ctx.fillStyle = round;
-  ctx.fillRect(0, 0, width, height);
-  const bar = (y, t) => {
-    ctx.fillStyle = goldGradient(ctx, y, t);
-    ctx.fillRect(width * 0.08, y, width * 0.84, t);
-  };
-  if (band || title) {
-    bar(height * 0.05, 7);
-    bar(height * 0.05 + 12, 3);
-    bar(height * 0.93, 7);
-    bar(height * 0.93 - 8, 3);
-    if (!title) {
-      bar(height * 0.2, 4);
-      bar(height * 0.8, 4);
-    }
-  }
-  if (title) {
-    const plateH = height * 0.64;
-    const plateY = (height - plateH) / 2;
-    ctx.fillStyle = "rgba(18,8,4,0.6)";
-    ctx.fillRect(width * 0.12, plateY, width * 0.76, plateH);
-    ctx.strokeStyle = "#c9a24f";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(width * 0.12 + 4, plateY + 4, width * 0.76 - 8, plateH - 8);
-    ctx.save();
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = "#f2d894";
-    ctx.shadowColor = "rgba(0,0,0,0.75)";
-    ctx.shadowBlur = 3;
-    ctx.shadowOffsetY = 1;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = '700 46px Georgia, "Times New Roman", serif';
-    ctx.fillText(title, 0, 0, plateH * 0.9);
-    ctx.restore();
-  } else {
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = "rgba(240,215,150,0.35)";
-      ctx.fillRect(width * 0.3, height * (0.3 + i * 0.13), width * (0.25 + rand() * 0.4), 3);
-    }
-  }
-  return canvas;
-}
-
-function coverCanvas({ color, period, seed }) {
-  const w = 512;
-  const h = 720;
-  const canvas = makeCanvas(w, h);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(leatherCanvas(color, seed, 256), 0, 0, w, h);
-  const vignette = ctx.createRadialGradient(w / 2, h / 2, h * 0.2, w / 2, h / 2, h * 0.75);
-  vignette.addColorStop(0, "rgba(255,255,255,0.06)");
-  vignette.addColorStop(1, "rgba(0,0,0,0.38)");
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = "#d9b86a";
-  ctx.lineWidth = 7;
-  ctx.strokeRect(34, 34, w - 68, h - 68);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#b08c46";
-  ctx.strokeRect(52, 52, w - 104, h - 104);
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#e6c878";
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 2;
-  ctx.font = '600 34px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillText("ARCHIVE", w / 2, 170);
-  ctx.font = '700 64px Georgia, "Times New Roman", serif';
-  ctx.fillText("ALI", w / 2, 290);
-  ctx.beginPath();
-  ctx.arc(w / 2, 400, 70, 0, Math.PI * 2);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = "#d9b86a";
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(w / 2, 350);
-  ctx.lineTo(w / 2 + 38, 400);
-  ctx.lineTo(w / 2, 450);
-  ctx.lineTo(w / 2 - 38, 400);
-  ctx.closePath();
-  ctx.fill();
-  ctx.font = '600 50px Georgia, "Times New Roman", serif';
-  ctx.fillText(period, w / 2, 585, w - 150);
-  return canvas;
-}
-
-function pageEdgeCanvas() {
-  const canvas = makeCanvas(128, 64);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#eadfc2";
-  ctx.fillRect(0, 0, 128, 64);
-  ctx.strokeStyle = "rgba(110,90,50,0.35)";
-  for (let x = 2; x < 128; x += 3) {
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5, 0);
-    ctx.lineTo(x + 0.5, 64);
-    ctx.stroke();
-  }
-  const g = ctx.createLinearGradient(0, 0, 0, 64);
-  g.addColorStop(0, "rgba(0,0,0,0.18)");
-  g.addColorStop(0.5, "rgba(0,0,0,0)");
-  g.addColorStop(1, "rgba(0,0,0,0.18)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 64);
-  return canvas;
 }
 
 function endpaperCanvas() {
@@ -254,7 +93,9 @@ export async function startLibrary({ library, host, periods, onReady }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const canvas = renderer.domElement;
   canvas.className = "lib-canvas";
   canvas.setAttribute("aria-hidden", "true");
@@ -263,9 +104,6 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x120d09);
   scene.fog = new THREE.Fog(0x120d09, 7, 16);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.22;
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const camera = new THREE.PerspectiveCamera(BASE_VIEW.fov, 1, 0.05, 60);
 
@@ -355,26 +193,38 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const edgeTexture = tex(pageEdgeCanvas(), anisotropy);
   const edgeMaterial = new THREE.MeshStandardMaterial({ map: edgeTexture, roughness: 0.9 });
   const endpaperMaterial = new THREE.MeshStandardMaterial({ map: tex(endpaperCanvas(), anisotropy), roughness: 0.92 });
+  const groups = new Map();
   for (const row of plan.rows) {
     for (const book of row.books) {
-      const spine = cached(`spine|${book.color}|${book.band}|${book.seed % 2}`, () =>
-        new THREE.MeshStandardMaterial({ map: tex(spineCanvas({ color: book.color, band: book.band, title: null, seed: (book.seed % 2) + 1 }), anisotropy), roughness: 0.58 }));
-      const cover = cached(`cover|${book.color}`, () => new THREE.MeshStandardMaterial({ map: tex(leatherCanvas(book.color, 3, 64), anisotropy), roughness: 0.62 }));
-      const dark = cached(`dark|${book.color}`, () => new THREE.MeshStandardMaterial({ color: shade(book.color, 0.45), roughness: 0.85 }));
-      const mesh = new THREE.Mesh(unitBox, [cover, cover, edgeMaterial, dark, spine, edgeMaterial]);
-      mesh.scale.set(book.w, book.h, book.d);
-      mesh.position.set(book.x, book.y, FRONT_Z - book.d / 2 + book.pull);
-      mesh.rotation.z = -book.tilt;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      caseGroup.add(mesh);
+      const key = `${book.color}|${book.band}|${book.seed % 2}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(book);
     }
+  }
+  const placer = new THREE.Object3D();
+  for (const [key, list] of groups) {
+    const first = list[0];
+    const spine = cached(`spine|${key}`, () =>
+      new THREE.MeshStandardMaterial({ map: tex(spineCanvas({ color: first.color, band: first.band, title: null, seed: (first.seed % 2) + 1 }), anisotropy), roughness: 0.58 }));
+    const cover = cached(`cover|${first.color}`, () => new THREE.MeshStandardMaterial({ map: tex(leatherCanvas(first.color, 3, 64), anisotropy), roughness: 0.62 }));
+    const dark = cached(`dark|${first.color}`, () => new THREE.MeshStandardMaterial({ color: shade(first.color, 0.45), roughness: 0.85 }));
+    const mesh = new THREE.InstancedMesh(unitBox, [cover, cover, edgeMaterial, dark, spine, edgeMaterial], list.length);
+    list.forEach((book, i) => {
+      placer.position.set(book.x, book.y, FRONT_Z - book.d / 2 + book.pull);
+      placer.rotation.set(0, 0, -book.tilt);
+      placer.scale.set(book.w, book.h, book.d);
+      placer.updateMatrix();
+      mesh.setMatrixAt(i, placer.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    caseGroup.add(mesh);
   }
 
   const heroes = new Map();
-  const heroColor = ["#b3263f", "#a31f34", "#1e5c48", "#23407d"];
   plan.promos.forEach((promo, index) => {
-    const color = heroColor[index % heroColor.length];
+    const color = heroColors[index % heroColors.length];
     const t = PROMO.thickness;
     const c = PROMO.cover;
     const h = PROMO.height;
@@ -437,13 +287,13 @@ export async function startLibrary({ library, host, periods, onReady }) {
   }
   lampGroup.add(bulb);
 
-  const hemi = new THREE.HemisphereLight(0x8a96b0, 0x20150d, 0.5);
+  const hemi = new THREE.HemisphereLight(0x8a96b0, 0x20150d, 0.68);
   scene.add(hemi);
   const lampLight = new THREE.SpotLight(0xffc880, 3.5, 7, 1.15, 0.8, 2);
   lampLight.position.set(LAMP.x, TABLE.top + LAMP.height - 0.03, LAMP.z);
   lampLight.target.position.set(0.1, TABLE.top, TABLE.z + 0.1);
   lampLight.castShadow = true;
-  lampLight.shadow.mapSize.set(2048, 2048);
+  lampLight.shadow.mapSize.set(1024, 1024);
   lampLight.shadow.bias = -0.0004;
   lampLight.shadow.normalBias = 0.02;
   lampLight.shadow.radius = 5;
@@ -452,7 +302,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   keyLight.position.set(-1.8, 3.1, 3.2);
   keyLight.target.position.set(0, 1.4, -0.1);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.mapSize.set(1536, 1536);
   keyLight.shadow.bias = -0.0003;
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 4;
@@ -539,6 +389,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
         material.emissive.setRGB(glowWanted * 0.55, glowWanted * 0.38, glowWanted * 0.14);
       }
     }
+    if (state.busy || [...heroes.values()].some((hero) => hero.hoverTween && hero.hoverTween.isActive())) renderer.shadowMap.needsUpdate = true;
     applyCamera(time);
     renderer.render(scene, camera);
   }
@@ -662,7 +513,9 @@ export async function startLibrary({ library, host, periods, onReady }) {
 
   function setBookVisible(period, visible) {
     const hero = heroes.get(period);
-    if (hero) hero.group.visible = visible;
+    if (!hero) return;
+    hero.group.visible = visible;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function reading() {

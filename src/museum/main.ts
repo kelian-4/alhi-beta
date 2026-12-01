@@ -88,6 +88,7 @@ const rooms = new RoomManager({
   lights: { count: Math.max(settings.visit.perRoom + 2, hall.layout.placed.length), fadeDuration: settings.lights.fadeDuration },
   modelsBase: catalog.hall.modelsBase,
   outsideUrl: catalog.hall.outsideUrl,
+  libraryAssets: { wood: new URL('../assets/library/wood.webp', import.meta.url).href },
   environment: reflections,
   onRoomChange: (room) => {
     minimap.setRoom(minimapRoom(room));

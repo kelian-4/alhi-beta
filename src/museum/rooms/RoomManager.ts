@@ -12,8 +12,8 @@ import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
 import { buildDecor } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
-import { createLibraryScene, type LibraryScene } from '../scene/libraryScene';
-import { planLibrary } from './libraryPlan';
+import { createLibraryScene, createReadingRoomScene, type LibraryScene } from '../scene/libraryScene';
+import { LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_LENGTH, planLibrary, planReadingRoom } from './libraryPlan';
 import { VIEW_INTERVAL_MS, extraWanted, isSeen, levelFor, wantsImages } from './viewPolicy';
 import { roomBox, seenBy, viewFrustum } from './viewCulling';
 import { planOutside } from './outsidePlan';
@@ -54,6 +54,7 @@ export interface RoomManagerOptions {
   lights: { count: number; fadeDuration: number };
   modelsBase: string;
   outsideUrl: string;
+  libraryAssets?: { wood?: string };
   environment?: THREE.Texture;
   onRoomChange: (room: RoomInfo, total: number) => void;
 }
@@ -72,9 +73,11 @@ interface Slot {
   outside: THREE.Mesh | null;
   outsideScene: OutsideScene | null;
   library: LibraryScene | null;
+  reading: LibraryScene | null;
   lastSeen: number;
   outsideSeen: number;
   librarySeen: number;
+  readingSeen: number;
 }
 
 const START_DISTANCE = 1.5;
@@ -231,9 +234,11 @@ export class RoomManager {
       outside: null,
       outsideScene: null,
       library: null,
+      reading: null,
       lastSeen: performance.now(),
       outsideSeen: performance.now(),
       librarySeen: performance.now(),
+      readingSeen: 0,
     };
   }
 
@@ -361,6 +366,15 @@ export class RoomManager {
       if (frustum.intersectsBox(libraryDoor)) hall.librarySeen = now;
       if (extraWanted(now, hall.librarySeen, this.currentIndex === hall.info.index)) this.ensureLibrary(hall);
       else this.dropLibrary(hall);
+      const readingX = bounds.west - this.options.room.wallThickness - LIBRARY_LENGTH;
+      const readingDoor = new THREE.Box3(
+        new THREE.Vector3(readingX - 0.4, 0, centerZ - LIBRARY_DOOR_HALF - slack),
+        new THREE.Vector3(readingX + 0.4, LIBRARY_DOOR_HEIGHT + slack, centerZ + LIBRARY_DOOR_HALF + slack),
+      );
+      if (frustum.intersectsBox(readingDoor)) hall.readingSeen = now;
+      const inLibrary = camera.position.x < bounds.west - this.options.room.wallThickness / 2;
+      if (extraWanted(now, hall.readingSeen, inLibrary)) this.ensureReading(hall);
+      else this.dropReading(hall);
     }
     this.arrange(this.currentIndex, now);
     this.refreshImages(this.currentIndex, now);
@@ -479,7 +493,7 @@ export class RoomManager {
   private ensureLibrary(slot: Slot): void {
     const { room, info } = slot;
     if (!room || !info.library || slot.library) return;
-    slot.library = createLibraryScene(planLibrary({ bounds: info.bounds, wallThickness: this.options.room.wallThickness }), t().library);
+    slot.library = createLibraryScene(planLibrary({ bounds: info.bounds, wallThickness: this.options.room.wallThickness }), { name: t().library.name });
     room.group.add(slot.library.group);
     this.colliders.push(...slot.library.colliders);
   }
@@ -490,6 +504,23 @@ export class RoomManager {
     this.colliders.splice(0, this.colliders.length, ...this.colliders.filter((collider) => !gone.has(collider)));
     slot.library.dispose();
     slot.library = null;
+  }
+
+  private ensureReading(slot: Slot): void {
+    const { room, info } = slot;
+    if (!room || !info.library || slot.reading) return;
+    const plan = planReadingRoom({ bounds: info.bounds, wallThickness: this.options.room.wallThickness });
+    slot.reading = createReadingRoomScene(plan, { anisotropy: this.options.renderer.capabilities.getMaxAnisotropy(), woodUrl: this.options.libraryAssets?.wood });
+    room.group.add(slot.reading.group);
+    this.colliders.push(...slot.reading.colliders);
+  }
+
+  private dropReading(slot: Slot): void {
+    if (!slot.reading) return;
+    const gone = new Set(slot.reading.colliders);
+    this.colliders.splice(0, this.colliders.length, ...this.colliders.filter((collider) => !gone.has(collider)));
+    slot.reading.dispose();
+    slot.reading = null;
   }
 
   private furnish(slot: Slot): void {
@@ -565,6 +596,7 @@ export class RoomManager {
     room.dispose();
     this.dropOutside(slot);
     this.dropLibrary(slot);
+    this.dropReading(slot);
   }
 
   private async loadImages(slot: Slot, onProgress?: (loaded: number, total: number) => void): Promise<void> {

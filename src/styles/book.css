@@ -95,22 +95,11 @@
 .group-title { margin: 6cqw 0 0; text-align: center; font-size: 7.2cqw; font-weight: 500; line-height: 1.1; }
 .group-sub { margin: 1.5cqw 0 0; text-align: center; font-family: var(--font-mono); font-size: max(9px, 2.5cqw); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
-.book-cover {
-  background: linear-gradient(135deg, #b82740, var(--color-red) 55%, #8f1d31);
-  color: #f7f1e0; box-shadow: inset 0 0 0 1.4cqw rgba(0, 0, 0, 0.14);
-}
-.stf__item.--left.book-cover { box-shadow: inset 0 0 0 1.4cqw rgba(0, 0, 0, 0.14), inset -3cqw 0 4cqw -2cqw rgba(0, 0, 0, 0.35); }
-.stf__item.--right.book-cover { box-shadow: inset 0 0 0 1.4cqw rgba(0, 0, 0, 0.14), inset 3cqw 0 4cqw -2cqw rgba(0, 0, 0, 0.35); }
-.book-cover-frame {
-  flex: 1; margin: 6cqw; padding: 7cqw 5cqw; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  text-align: center; border: 0.4cqw solid rgba(247, 241, 224, 0.55); outline: 0.4cqw solid rgba(247, 241, 224, 0.25); outline-offset: 1.2cqw;
-}
-.book-cover-logo { width: 38cqw; padding: 2.5cqw 3.5cqw; background: #f7f1e0; border-radius: 1.5cqw; box-shadow: 0 1cqw 2cqw rgba(0, 0, 0, 0.3); }
-.book-cover-eyebrow { margin: 0; font-family: var(--font-mono); font-size: max(9px, 2.6cqw); letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.85; }
-.book-cover-title { margin: 0; font-size: 8cqw; font-weight: 500; line-height: 1.05; color: #f7f1e0; }
-.book-cover-title span { display: block; margin-top: 2cqw; font-size: 11cqw; }
-.book-cover-foot { margin: 0; font-family: var(--font-mono); font-size: max(8px, 2.1cqw); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.85; }
-.book-cover-back .book-cover-frame { justify-content: center; gap: 8cqw; }
+.book-cover { background: #1a100a; color: #f7f1e0; }
+.book-cover-art { display: block; width: 100%; height: 100%; }
+.book-cover::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.stf__item.--left.book-cover::after { box-shadow: inset -3cqw 0 4cqw -2cqw rgba(0, 0, 0, 0.35); }
+.stf__item.--right.book-cover::after { box-shadow: inset 3cqw 0 4cqw -2cqw rgba(0, 0, 0, 0.35); }
 
 .book-preface { padding-top: 1cqw; }
 .book-preface .book-eyebrow { text-align: center; }
@@ -244,3 +233,12 @@
 .lib-list-eyebrow { font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.85; }
 .lib-list-period { font-family: var(--font-serif); font-size: 1.5rem; }
 @media (prefers-reduced-motion: reduce) { .lib-list button { transition: none; } }
+
+.lib-loading {
+  display: none; position: absolute; z-index: 1; left: 0; right: 0; top: 50%; margin: 0; text-align: center;
+  font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.2em; text-transform: uppercase; color: #d9b76e;
+  animation: lib-loading 1.4s ease-in-out infinite;
+}
+.library[data-gl="pending"] .lib-loading { display: block; }
+@keyframes lib-loading { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .lib-loading { animation: none; } }

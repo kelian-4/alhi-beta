@@ -15,7 +15,8 @@ import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/roo
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, LIBRARY_ID, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { hashString } from "../src/museum/utils/random.ts";
 import { VIEW_DROP_MS, VIEW_INTERVAL_MS, VIEW_KEEP_MS, extraWanted, isSeen, levelFor, wantsImages } from "../src/museum/rooms/viewPolicy.ts";
-import { LIBRARY_HEIGHT, LIBRARY_LEAF_HEIGHT, LIBRARY_LENGTH, LIBRARY_WIDTH, planLibrary } from "../src/museum/rooms/libraryPlan.ts";
+import { LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_HEIGHT, LIBRARY_LENGTH, LIBRARY_WALL, LIBRARY_WIDTH, READING_HEIGHT, READING_LENGTH, READING_WIDTH, TABLE_SIZE, caseFootprint, planLibrary, planReadingRoom } from "../src/museum/rooms/libraryPlan.ts";
+import { CASE, planCaseRows } from "../src/lib/shelf-books.mjs";
 import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
 import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
@@ -666,8 +667,9 @@ const contextOf = (hall) => ({
     const doorZ = (hall.bounds.north + hall.bounds.south) / 2;
     near((interior.minZ + interior.maxZ) / 2, doorZ, 1e-9);
     assert.ok(interior.maxZ - interior.minZ >= doorWidth + 0.6, "couloir trop etroit pour la porte");
-    assert.ok(LIBRARY_HEIGHT >= doorH + 0.1 && LIBRARY_LEAF_HEIGHT < LIBRARY_HEIGHT);
+    assert.ok(LIBRARY_HEIGHT >= doorH + 0.1 && LIBRARY_DOOR_HEIGHT < LIBRARY_HEIGHT);
     assert.equal(LIBRARY_WIDTH, interior.maxZ - interior.minZ);
+    assert.ok(2 * LIBRARY_DOOR_HALF >= 1.6 && LIBRARY_DOOR_HALF < LIBRARY_WIDTH / 2, "la porte ouverte laisse passer");
     for (const b of plan.boxes) {
       assert.ok(b.max[0] <= (b.kind === "floor" ? hall.bounds.west + 0.011 : interior.maxX + 1e-9), `${b.name} entre dans le hall`);
       assert.ok(b.min[0] < b.max[0] && b.min[1] < b.max[1] && b.min[2] < b.max[2], `${b.name} vide`);
@@ -675,31 +677,29 @@ const contextOf = (hall) => ({
     const floor = plan.boxes.find((b) => b.name === "sol");
     assert.ok(floor.min[0] <= interior.minX && floor.min[2] <= interior.minZ && floor.max[2] >= interior.maxZ && floor.max[1] <= 0);
     const wallBoxes = plan.colliders;
-    assert.equal(wallBoxes.length, 3);
+    assert.equal(wallBoxes.length, 4);
     const hit = (x, z, y = 1) => wallBoxes.some((c) => x > c.min[0] && x < c.max[0] && z > c.min[2] && z < c.max[2] && y > c.min[1] && y < c.max[1]);
     for (let x = interior.minX + 0.5; x < interior.maxX - 0.01; x += 0.25) {
       for (const z of [doorZ - 1.1, doorZ, doorZ + 1.1]) assert.ok(!hit(x, z), `le couloir est bouche en (${x.toFixed(2)}, ${z})`);
       assert.ok(hit(x, interior.minZ - 0.1) && hit(x, interior.maxZ + 0.1), "mur absent le long du couloir");
     }
-    assert.ok(hit(interior.minX - 0.1, doorZ), "pas de mur au fond");
+    const endX = interior.minX - 0.1;
+    for (const z of [doorZ - 0.9, doorZ - 0.4, doorZ, doorZ + 0.4, doorZ + 0.9]) assert.ok(!hit(endX, z), `la porte du fond est bouchee en z = ${z.toFixed(2)}`);
+    for (const z of [doorZ - 1.05, doorZ + 1.05, doorZ - 1.5, doorZ + 1.5]) assert.ok(hit(endX, z), `mur du fond absent a cote de la porte (z = ${z.toFixed(2)})`);
     assert.ok(!hit(interior.maxX - 0.1, doorZ, 1) && !hit(hall.bounds.west - thickness / 2, doorZ));
-    const leaves = plan.boxes.filter((b) => b.kind === "leaf");
-    assert.equal(leaves.length, 2);
-    for (const leaf of leaves) {
-      assert.ok(leaf.min[0] >= interior.minX - 1e-9 && leaf.max[2] <= interior.maxZ && leaf.min[2] >= interior.minZ && leaf.max[1] === LIBRARY_LEAF_HEIGHT);
-    }
-    near(leaves[0].max[2], leaves[1].min[2], 0.03);
-    assert.ok(plan.sign.y - plan.sign.height / 2 >= LIBRARY_LEAF_HEIGHT && plan.sign.y + plan.sign.height / 2 < LIBRARY_HEIGHT);
+    assert.ok(!plan.boxes.some((b) => b.name.startsWith("battant")), "plus de battants fermes");
+    for (const name of ["cadre-haut", "cadre-nord", "cadre-sud", "linteau"]) assert.ok(plan.boxes.some((b) => b.name === name), `${name} absent`);
+    assert.ok(plan.sign.y - plan.sign.height / 2 >= LIBRARY_DOOR_HEIGHT && plan.sign.y + plan.sign.height / 2 < LIBRARY_HEIGHT);
     near(plan.sign.z, doorZ, 1e-9);
     assert.ok(plan.sign.x > interior.minX && plan.sign.x < interior.minX + 0.3);
     assert.deepEqual(planLibrary({ bounds: hall.bounds, wallThickness: thickness }), plan);
     assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan);
   }
-  const scene = createLibraryScene(planLibrary({ bounds: planHall(hallInput(2)).bounds, wallThickness: thickness }), { name: "Bibliotheque", soon: "Bientot" });
+  const scene = createLibraryScene(planLibrary({ bounds: planHall(hallInput(2)).bounds, wallThickness: thickness }), { name: "Bibliotheque" });
   const names = [];
   scene.group.traverse((o) => { if (o.isMesh) names.push(o.name); });
-  for (const name of ["mur-nord", "mur-sud", "mur-fond", "sol", "plafond", "battant-nord", "battant-sud", "panneau-bibliotheque"]) assert.ok(names.includes(name), `${name} absent`);
-  assert.equal(scene.colliders.length, 3);
+  for (const name of ["mur-nord", "mur-sud", "mur-fond-nord", "mur-fond-sud", "linteau", "sol", "plafond", "cadre-haut", "panneau-bibliotheque"]) assert.ok(names.includes(name), `${name} absent`);
+  assert.equal(scene.colliders.length, 4);
   assert.ok(scene.colliders.every((c) => c.isBox3 && c.max.x > c.min.x && c.max.y > c.min.y && c.max.z > c.min.z));
   const parent = new THREE.Group();
   parent.add(scene.group);
@@ -709,7 +709,113 @@ const contextOf = (hall) => ({
   const noLibrary = planHall(hallInput(2, { library: undefined }));
   assert.equal(noLibrary.library, false);
   assert.ok(!noLibrary.openings.some((o) => o.wall === "ovest"));
-  ok("bibliotheque : porte sur le mur ouest du hall a la place du grand tableau, couloir de 3,2 m sur 7 m dans l'axe de la porte, hors du hall, plafond plus haut que la porte, murs et fond pleins, passage libre au centre, double porte fermee avec panneau, liberes avec le hall");
+  ok("bibliotheque : porte sur le mur ouest du hall, couloir de 3,2 m sur 7 m dans l'axe, plafond plus haut que la porte, murs pleins sauf une porte ouverte de 1,9 m au fond avec cadre, linteau et panneau, liberes avec le hall");
+}
+
+{
+  const THREE = await import("three");
+  const { createReadingRoomScene } = await load("src/museum/scene/libraryScene.ts");
+  const thickness = settings.rooms.wallThickness;
+  const radius = 0.35;
+  for (const n of [0, 2, 9, 30]) {
+    const hall = planHall(hallInput(n));
+    const bounds = hall.bounds;
+    const corridor = planLibrary({ bounds, wallThickness: thickness });
+    const plan = planReadingRoom({ bounds, wallThickness: thickness });
+    const { interior } = plan;
+    const doorZ = (bounds.north + bounds.south) / 2;
+    near(interior.maxX, corridor.interior.minX - LIBRARY_WALL, 1e-9);
+    near(interior.maxX - interior.minX, READING_LENGTH, 1e-9);
+    near(interior.maxZ - interior.minZ, READING_WIDTH, 1e-9);
+    near((interior.minZ + interior.maxZ) / 2, doorZ, 1e-9);
+    assert.ok(interior.maxX < bounds.west - LIBRARY_LENGTH, "la salle est derriere le couloir, hors du hall");
+    assert.ok(READING_HEIGHT >= CASE.height + 0.6, "le plafond laisse de la place au dessus des meubles");
+    for (const b of plan.boxes) assert.ok(b.min[0] < b.max[0] && b.min[1] < b.max[1] && b.min[2] < b.max[2], `${b.name} vide`);
+    const outer = { minX: interior.minX - LIBRARY_WALL, maxX: corridor.interior.minX, minZ: interior.minZ - LIBRARY_WALL, maxZ: interior.maxZ + LIBRARY_WALL };
+    for (const b of plan.boxes) {
+      assert.ok(b.min[0] >= outer.minX - 1e-6 && b.max[0] <= outer.maxX + 1e-6 && b.min[2] >= outer.minZ - 1e-6 && b.max[2] <= outer.maxZ + 1e-6, `${b.name} sort de la salle`);
+    }
+    assert.equal(plan.cases.length, 6);
+    assert.equal(plan.lamps.length, 2);
+    assert.equal(plan.colliders.length, 5 + 6 + 2);
+    const feet = plan.cases.map(caseFootprint);
+    for (const f of feet) {
+      assert.ok(f.min[0] >= interior.minX - 1e-6 && f.max[0] <= interior.maxX + 1e-6 && f.min[2] >= interior.minZ - 1e-6 && f.max[2] <= interior.maxZ + 1e-6, `${f.name} sort de la salle`);
+      near(Math.min(f.max[0] - f.min[0], f.max[2] - f.min[2]), CASE.depth, 1e-6);
+      assert.ok(Math.max(f.max[0] - f.min[0], f.max[2] - f.min[2]) >= CASE.width - 1e-6);
+    }
+    const overlap = (a, b) => a.min[0] < b.max[0] - 1e-6 && a.max[0] > b.min[0] + 1e-6 && a.min[2] < b.max[2] - 1e-6 && a.max[2] > b.min[2] + 1e-6;
+    const solids = plan.colliders.filter((c) => !c.name.startsWith("bib-mur"));
+    for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) assert.ok(!overlap(solids[i], solids[j]), `${solids[i].name} et ${solids[j].name} se chevauchent`);
+    const walls = plan.colliders.filter((c) => c.name.startsWith("bib-mur"));
+    for (const w of walls) for (const s of solids) assert.ok(!(s.min[0] < w.max[0] - 0.05 && s.max[0] > w.min[0] + 0.05 && s.min[2] < w.max[2] - 0.05 && s.max[2] > w.min[2] + 0.05), `${s.name} traverse ${w.name}`);
+
+    const blockers = [...plan.colliders, ...corridor.colliders];
+    const free = (x, z) => {
+      const inRoom = x >= interior.minX && x <= interior.maxX && z >= interior.minZ && z <= interior.maxZ;
+      const inCorridor = x >= corridor.interior.minX - 0.05 && x <= corridor.interior.maxX && z >= corridor.interior.minZ && z <= corridor.interior.maxZ;
+      if (!inRoom && !inCorridor) return false;
+      return !blockers.some((c) => x > c.min[0] - radius && x < c.max[0] + radius && z > c.min[2] - radius && z < c.max[2] + radius);
+    };
+    const step = 0.2;
+    const key = (i, j) => `${i},${j}`;
+    const startX = corridor.interior.minX + 1;
+    const seen = new Set([key(0, 0)]);
+    const queue = [[0, 0]];
+    while (queue.length) {
+      const [i, j] = queue.pop();
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di;
+        const nj = j + dj;
+        if (seen.has(key(ni, nj)) || !free(startX + ni * step, doorZ + nj * step)) continue;
+        seen.add(key(ni, nj));
+        queue.push([ni, nj]);
+      }
+    }
+    assert.ok(free(startX, doorZ), "le depart dans le couloir est bloque");
+    const reach = (x, z) => {
+      const i = Math.round((x - startX) / step);
+      const j = Math.round((z - doorZ) / step);
+      return seen.has(key(i, j));
+    };
+    for (const item of plan.cases) {
+      const nx = Math.round(Math.sin(item.rotation));
+      const nz = Math.round(Math.cos(item.rotation));
+      assert.ok(reach(item.x + nx * 1.1, item.z + nz * 1.1), `on ne peut pas atteindre ${item.name} depuis la porte`);
+    }
+    for (const lamp of plan.lamps) assert.ok(reach(lamp.x + TABLE_SIZE.x / 2 + 0.6, lamp.z), "table inaccessible");
+    assert.ok(reach(interior.minX + 1.4, interior.minZ + 1.4) && reach(interior.minX + 1.4, interior.maxZ - 1.4), "les coins de la salle sont accessibles");
+
+    let books = 0;
+    for (const item of plan.cases) {
+      const rows = planCaseRows(item.salt);
+      assert.equal(rows.length, 5);
+      for (const row of rows) books += row.books.length;
+    }
+    assert.ok(books >= 2000, `${books} livres`);
+    assert.deepEqual(planReadingRoom({ bounds, wallThickness: thickness }), plan);
+    assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan);
+  }
+
+  const bounds = planHall(hallInput(2)).bounds;
+  const plan = planReadingRoom({ bounds, wallThickness: thickness });
+  const scene = createReadingRoomScene(plan, { anisotropy: 4 });
+  const names = [];
+  let instanced = 0;
+  scene.group.traverse((o) => {
+    if (o.isMesh) names.push(o.name);
+    if (o.isInstancedMesh) instanced++;
+  });
+  for (const name of ["bib-mur-ouest", "bib-parquet", "bib-plafond", "bib-table-0-plateau", "bib-lampe-1-abat-jour", "bib-lampe-0-halo"]) assert.ok(names.includes(name), `${name} absent`);
+  assert.ok(instanced >= 5 && instanced <= 60, `${instanced} groupes de livres`);
+  assert.equal(scene.colliders.length, plan.colliders.length);
+  assert.ok(scene.colliders.every((c) => c.isBox3 && c.max.x > c.min.x && c.max.y > c.min.y && c.max.z > c.min.z));
+  const parent = new THREE.Group();
+  parent.add(scene.group);
+  scene.dispose();
+  assert.equal(scene.group.parent, null);
+  scene.dispose();
+  ok("salle de lecture : 8,4 m sur 10 m derriere la porte, six meubles a livres contre les murs, deux tables avec lampes, aucun chevauchement, tous les meubles accessibles depuis la porte avec une marge de 35 cm, plus de 2000 livres regroupes par materiau, liberee proprement");
 }
 
 {
@@ -833,8 +939,25 @@ const contextOf = (hall) => ({
   look(0, 3, hall.openings.find((o) => o.wall === "nord").offset, -12, t0 + 21_000);
   assert.ok(hallSlot().outsideScene === null, "le parvis est decharge 8 s apres avoir cesse d'etre regarde");
   assert.ok(hallSlot().artworks && first().artworks);
+
+  const doorZ = (hall.bounds.north + hall.bounds.south) / 2;
+  assert.ok(hallSlot().reading === null, "la salle de lecture n'est pas chargee tant qu'on ne regarde pas la porte du fond");
+  look(0, doorZ, hall.bounds.west - 30, doorZ, t0 + 21_500);
+  assert.ok(hallSlot().reading, "elle se charge quand la porte du fond est dans le champ");
+  const roomColliders = hallSlot().reading.colliders;
+  assert.ok(roomColliders.length > 10 && roomColliders.every((c) => mgr.colliders.includes(c)), "ses collisions sont actives");
+  look(0, 3, 0, 20, t0 + 31_000);
+  assert.ok(hallSlot().reading === null, "elle est dechargee 10 s apres avoir cesse d'etre vue");
+  assert.ok(roomColliders.every((c) => !mgr.colliders.includes(c)), "ses collisions sont retirees avec elle");
+  look(hall.bounds.west - 3, doorZ, hall.bounds.east, doorZ, t0 + 31_500);
+  assert.ok(hallSlot().reading, "dans le couloir elle est chargee meme le dos tourne a la porte");
+  look(hall.bounds.west - 3, doorZ, hall.bounds.east, doorZ, t0 + 60_000);
+  assert.ok(hallSlot().reading, "et elle y reste tant qu'on est dans le couloir");
+  look(0, 3, 0, 20, t0 + 61_000);
+  look(0, 3, 0, 20, t0 + 72_000);
+  assert.ok(hallSlot().reading === null, "de retour dans le hall, elle est dechargee");
   globalThis.fetch = realFetch;
-  ok("RoomManager : la voisine vue est meublee, devient murs seuls 5 s apres avoir quitte la vue, se remeuble au regard ; le parvis ne se charge que regarde et se decharge 8 s apres ; le couloir de la bibliotheque reste (collisions) dans le hall ; mise a jour limitee a 4 par seconde");
+  ok("RoomManager : la salle de lecture ne se charge que vue par la porte du fond ou quand on est dans le couloir, collisions comprises ; la voisine vue est meublee, devient murs seuls 5 s apres avoir quitte la vue, se remeuble au regard ; le parvis ne se charge que regarde et se decharge 8 s apres ; le couloir de la bibliotheque reste (collisions) dans le hall ; mise a jour limitee a 4 par seconde");
 }
 
 {
