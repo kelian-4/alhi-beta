@@ -217,7 +217,8 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   assert.ok(/library:pick/.test(book) && /library:pick/.test(gl) && /library:hover/.test(book) && /library:hover/.test(gl), "événements des deux côtés");
   assert.ok(/addEventListener\("focus"/.test(book) && /lib-list/.test(page) && /data-period=\{period\}/.test(page), "accès au clavier et lecteur d'écran par la liste des promotions");
   assert.ok(/getContext\("webgl2"\)/.test(gl) && /return null/.test(gl), "repli sans WebGL");
-  assert.ok(/shadowMap\.enabled = true/.test(gl) && /castShadow = true/.test(gl) && /ACESFilmicToneMapping/.test(gl));
+  const count = (re) => (gl.match(re) || []).length;
+  assert.ok(count(/shadowMap\.enabled = tier\.shadows/g) >= 2 && count(/castShadow = tier\.shadows/g) >= 4 && !/shadowMap\.enabled = true/.test(gl) && !/(?:keyLight|lampLight)\.castShadow = true/.test(gl) && /ACESFilmicToneMapping/.test(gl), "ombres selon le niveau de qualité, au démarrage et à la dégradation");
   assert.ok(/library\.dataset\.gl = "on"/.test(gl) && gl.indexOf("library.dataset.gl") > gl.indexOf("requestAnimationFrame(frame)"), "le mode 3D n'est activé qu'une fois la scène prête");
   assert.ok(/document\.hidden/.test(gl) && /prefers-reduced-motion/.test(gl), "pas de rendu en arrière-plan, animations réduites respectées");
   assert.ok(/gsap\.timeline/.test(gl) && /bounce\.out/.test(gl) && /readingLayout/.test(gl), "animation du livre et zoom caméra");
@@ -246,8 +247,97 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   const w = Number(art.match(/export function coverCanvas[\s\S]*?const w = (\d+);/)[1]);
   const h = Number(art.match(/export function coverCanvas[\s\S]*?const h = (\d+);/)[1]);
   assert.ok(Math.abs(w / h - 440 / 600) < 0.002, `la couverture ${w}×${h} doit avoir les proportions des pages (440×600)`);
+  assert.ok(/try \{\s*source = coverImage\(/.test(book) && /catch \{/.test(book) && /if \(!source\)/.test(book), "sans canvas, le livre s'ouvre quand même avec une couverture en texte");
   assert.ok(/minWidth: 150/.test(book) && !/minWidth: 260/.test(book), "pages assez petites pour la double page sur téléphone");
   ok("couverture : un seul dessin partagé par le livre 3D et le livre à feuilleter, aux proportions des pages ; double page possible sur téléphone");
+}
+
+{
+  const Q = await import("../src/lib/quality.mjs");
+  const { TIERS, pickTier, lowerTier, createFrameMonitor } = Q;
+  const strong = { deviceMemory: 8, cores: 8, shortSide: 1000 };
+  assert.equal(pickTier(strong).name, "haute");
+  assert.equal(pickTier({ override: "basse", ...strong }).name, "basse");
+  assert.equal(pickTier({ override: "n'importe quoi", ...strong }).name, "haute", "un niveau inconnu est ignoré");
+  assert.equal(pickTier({ ...strong, deviceMemory: 2 }).name, "basse");
+  assert.equal(pickTier({ ...strong, deviceMemory: 4 }).name, "moyenne");
+  assert.equal(pickTier({ ...strong, cores: 2 }).name, "basse");
+  assert.equal(pickTier({ ...strong, cores: 4 }).name, "moyenne");
+  assert.equal(pickTier({ ...strong, coarse: true }).name, "moyenne", "un écran tactile n'atteint jamais le niveau haut");
+  assert.equal(pickTier({ ...strong, shortSide: 390 }).name, "moyenne", "un petit écran n'atteint jamais le niveau haut");
+  assert.equal(pickTier({ ...strong, saveData: true }).name, "basse", "économie de données : niveau bas");
+  assert.equal(pickTier({ coarse: true, shortSide: 390 }).name, "moyenne", "informations absentes : niveau prudent sur téléphone");
+  const order = [TIERS.basse, TIERS.moyenne, TIERS.haute];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(order[i].pixelRatio > order[i - 1].pixelRatio && order[i].anisotropy > order[i - 1].anisotropy && order[i].shadowSize > order[i - 1].shadowSize && order[i].spots > order[i - 1].spots);
+  }
+  assert.ok(TIERS.basse.shadows === false && TIERS.basse.dust === false && TIERS.basse.antialias === false && TIERS.basse.pixelRatio === 1 && TIERS.basse.minFrameMs >= 30, "le niveau bas coupe tout le superflu");
+  assert.ok(TIERS.haute.shadows && TIERS.haute.antialias && TIERS.haute.pixelRatio >= 2, "le niveau haut garde toute la qualité");
+  assert.equal(lowerTier(TIERS.haute).name, "moyenne");
+  assert.equal(lowerTier(TIERS.moyenne).name, "basse");
+  assert.equal(lowerTier(TIERS.basse).name, "basse");
+
+  const feed = (monitor, frames, ms) => frames.map(() => monitor.push(ms));
+  const slow = createFrameMonitor();
+  assert.ok(feed(slow, Array(60).fill(0), 500).every((v) => v === false), "les 60 premières images sont ignorées");
+  const slowResults = feed(slow, Array(90).fill(0), 40);
+  assert.ok(slowResults.slice(0, 89).every((v) => v === false) && slowResults[89] === true, "une machine lente est détectée à la 90e image mesurée");
+  assert.equal(slow.push(40), false, "la décision n'est prise qu'une fois");
+  const fast = createFrameMonitor();
+  feed(fast, Array(60).fill(0), 16);
+  assert.ok(feed(fast, Array(200).fill(0), 16).every((v) => v === false), "une machine fluide n'est jamais dégradée");
+  const spike = createFrameMonitor();
+  feed(spike, Array(60).fill(0), 10);
+  const outcomes = [spike.push(5000), ...Array(89).fill(0).map(() => spike.push(10))];
+  assert.equal(outcomes[89], false, "une seule image très lente (onglet en pause) ne déclenche pas la dégradation");
+
+  const gl = fs.readFileSync(path.join(PROJECT, "src", "scripts", "library3d.js"), "utf8");
+  const museum = fs.readFileSync(path.join(PROJECT, "src", "museum", "scene", "Museum.ts"), "utf8");
+  assert.ok(/currentTier\(\)/.test(gl) && /monitor\.push\(/.test(gl) && /lowerTier\(tier\)/.test(gl) && /function degrade/.test(gl), "le Book choisit son niveau et se dégrade seul");
+  assert.ok(/currentTier\(\)/.test(museum) && /monitor\.push\(/.test(museum) && /lowerTier\(this\.tier\)/.test(museum), "le musée choisit son niveau et se dégrade seul");
+  assert.ok(/tier\.minFrameMs/.test(gl) && /tier\.pixelRatio/.test(gl) && /tier\.dust/.test(gl), "le Book applique cadence, résolution et poussière du niveau");
+  ok("qualité : niveau choisi selon mémoire, cœurs, écran tactile, petit écran et économie de données, jamais haut sur téléphone, dégradation automatique d'une machine lente, aucune sur une machine fluide ni sur une seule image lente");
+}
+
+{
+  const THREE = await import("three");
+  const G = await import("../src/lib/book-geometry.mjs");
+  const key = (v) => v.map((n) => Math.round(n)).join(",");
+  const faceNormals = (geometry, group) => {
+    const index = geometry.getIndex().array;
+    const normal = geometry.getAttribute("normal");
+    const found = new Set();
+    for (let i = group.start; i < group.start + group.count; i += 6) {
+      const v = index[i];
+      found.add(key([normal.getX(v), normal.getY(v), normal.getZ(v)]));
+    }
+    return found;
+  };
+  const full = G.createBookGeometry(false);
+  assert.equal(full.groups.length, 4);
+  assert.deepEqual(full.groups.map((g) => g.materialIndex), [0, 1, 2, 3]);
+  assert.equal(full.groups.reduce((n, g) => n + g.count, 0), 36);
+  full.groups.reduce((end, g) => { assert.equal(g.start, end, "groupes contigus"); return g.start + g.count; }, 0);
+  assert.deepEqual([...faceNormals(full, full.groups[0])].sort(), ["-1,0,0", "1,0,0"], "couvertures");
+  assert.deepEqual([...faceNormals(full, full.groups[1])].sort(), ["0,0,-1", "0,1,0"], "tranches du haut et de devant");
+  assert.deepEqual([...faceNormals(full, full.groups[2])], ["0,-1,0"], "dessous");
+  assert.deepEqual([...faceNormals(full, full.groups[3])], ["0,0,1"], "dos du livre");
+  const count = full.getAttribute("position").count;
+  assert.ok(Array.from(full.getIndex().array).every((v) => v < count) && full.getIndex().count === 36);
+  const simple = G.createBookGeometry(true);
+  assert.equal(simple.groups.length, 2);
+  assert.deepEqual(simple.groups.map((g) => g.materialIndex), [0, 1]);
+  assert.equal(simple.groups.reduce((n, g) => n + g.count, 0), 36);
+  assert.deepEqual([...faceNormals(simple, simple.groups[1])], ["0,0,1"], "le dos reste visible en basse qualité");
+  assert.equal(faceNormals(simple, simple.groups[0]).size, 5);
+  assert.ok(simple instanceof THREE.BufferGeometry);
+  assert.equal(G.bookGroupKey({ color: "#123456", band: true }, true), "#123456");
+  assert.equal(G.bookGroupKey({ color: "#123456", band: true }, false), "#123456|true");
+  assert.notEqual(G.bookGroupKey({ color: "#123456", band: true }, false), G.bookGroupKey({ color: "#123456", band: false }, false));
+  const lowGroups = new Set(plan.rows.flatMap((r) => r.books).map((b) => G.bookGroupKey(b, true))).size;
+  const highGroups = new Set(plan.rows.flatMap((r) => r.books).map((b) => G.bookGroupKey(b, false))).size;
+  assert.ok(lowGroups < highGroups && lowGroups <= 14, `${lowGroups} groupes en basse qualité contre ${highGroups}`);
+  ok(`livres allégés : faces correctement réparties (couvertures, tranches, dessous, dos), 2 matériaux au lieu de 4 en basse qualité, ${lowGroups} groupes de dessin au lieu de ${highGroups}`);
 }
 
 {
@@ -266,7 +356,8 @@ const innerWidth = P.CASE.width - 2 * P.CASE.side;
   const book = fs.readFileSync(path.join(PROJECT, "src", "scripts", "book.js"), "utf8");
   const page = fs.readFileSync(path.join(PROJECT, "src", "pages", "book.astro"), "utf8");
   const wanted = [...book.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]);
-  assert.ok(wanted.length >= 9, "les éléments cherchés par book.js sont bien repérés");
+  assert.ok(wanted.length >= 7, "les éléments cherchés par book.js sont bien repérés");
+  assert.ok(!/search|recherch/i.test(book.replace(/URLSearchParams|location\.search/g, "")) && !/book-search|book-results|Rechercher/.test(page), "le champ de recherche de nom est retiré du livre");
   for (const id of wanted) {
     assert.ok(new RegExp(`\\bid="${id}"`).test(page), `book.js cherche l'élément #${id}, absent de book.astro : le script planterait au démarrage`);
   }

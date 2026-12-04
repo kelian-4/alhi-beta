@@ -22,12 +22,14 @@ import { createReflectionMap } from './scene/reflections';
 import { AimHint, type AimTarget } from './ui/AimHint';
 import { ArtworkCard } from './ui/ArtworkCard';
 import { EntryScreen } from './ui/EntryScreen';
+import { LibraryPanel, type LibraryEntry } from './ui/LibraryPanel';
 import { Minimap } from './ui/Minimap';
 import { RoomMap } from './ui/RoomMap';
 import { Toast } from './ui/Toast';
 import { ArtworkViewer } from './viewer/ArtworkViewer';
 
 const DOOR_REACH = 3.2;
+const BOOK_REACH = 2.8;
 const PROMO_PREFIX = 'promo:';
 const HALL_SECTION: Section = { id: 'hall', name: { fr: 'Hall', en: 'Hall' }, wall: '#d9d1be' };
 
@@ -64,7 +66,7 @@ try {
   throw error;
 }
 
-const maxAnisotropy = museum.renderer.capabilities.getMaxAnisotropy();
+const maxAnisotropy = Math.min(museum.renderer.capabilities.getMaxAnisotropy(), museum.tier.anisotropy);
 const reflections = createReflectionMap(museum.renderer);
 
 museum.scene.add(new THREE.HemisphereLight(0xfffaf2, 0xd9d3cb, settings.lights.ambientIntensity));
@@ -85,10 +87,12 @@ const rooms = new RoomManager({
   layout: layoutOptions,
   barriers: settings.barriers,
   hang: { maxAnisotropy, reflections, spotStrength: settings.artworks.spotStrength },
-  lights: { count: Math.max(settings.visit.perRoom + 2, hall.layout.placed.length), fadeDuration: settings.lights.fadeDuration },
+  lights: { count: Math.min(Math.max(settings.visit.perRoom + 2, hall.layout.placed.length), museum.tier.spots), fadeDuration: settings.lights.fadeDuration, capped: museum.tier.spots !== Infinity },
   modelsBase: catalog.hall.modelsBase,
   outsideUrl: catalog.hall.outsideUrl,
   libraryAssets: { wood: new URL('../assets/library/wood.webp', import.meta.url).href },
+  libraryCourses: catalog.courses,
+  libraryLowDetail: museum.tier.name === 'basse',
   environment: reflections,
   onRoomChange: (room) => {
     minimap.setRoom(minimapRoom(room));
@@ -183,12 +187,42 @@ const isNear = (group: THREE.Object3D) => isNearArtwork(group, museum.camera.pos
 const card = new ArtworkCard(container, controls, { view: (group) => viewer.requestStart(group) });
 const viewer = new ArtworkViewer({ museum, controls, toast, parent: container, reach, options: settings.viewer });
 const roomMap = new RoomMap(container, controls);
+const libraryPanel = new LibraryPanel(container, controls);
+
+const bookRaycaster = new THREE.Raycaster();
+function pickBook(pointer: THREE.Vector2): THREE.Mesh | null {
+  const books = rooms.libraryBooks;
+  if (books.length === 0) return null;
+  museum.camera.updateMatrixWorld();
+  bookRaycaster.setFromCamera(pointer, museum.camera);
+  const hit = bookRaycaster.intersectObjects([...books], false)[0];
+  return hit && hit.distance <= BOOK_REACH ? (hit.object as THREE.Mesh) : null;
+}
+
+function entryOf(mesh: THREE.Mesh): LibraryEntry | null {
+  const ref = mesh.userData.libraryBook as { kind: 'course' | 'egg'; index: number } | undefined;
+  if (!ref) return null;
+  if (ref.kind === 'egg') return { kind: 'egg', index: ref.index };
+  const course = rooms.libraryCourse(ref.index);
+  return course ? { kind: 'course', course } : null;
+}
+
+function openBook(mesh: THREE.Mesh): boolean {
+  const entry = entryOf(mesh);
+  if (!entry) return false;
+  libraryPanel.open(entry);
+  return true;
+}
+
+let bookTarget: THREE.Mesh | null = null;
 
 controls.onTap = (pointer) => {
   const hit = pickArtworkPart(pointer, museum.camera, rooms.artworksRoot);
   if (hit) return viewer.requestStart(hit.group);
   const door = pickDoor(pointer);
-  return door !== null && door.distance <= DOOR_REACH ? openDoor(door.id) : false;
+  if (door !== null && door.distance <= DOOR_REACH) return openDoor(door.id);
+  const book = pickBook(pointer);
+  return book !== null && openBook(book);
 };
 
 const aimHint = new AimHint(container);
@@ -203,11 +237,13 @@ museum.onUpdate((delta) => {
   const near = looked !== null && isNear(looked);
   const focused = viewer.group ?? (near ? looked : null);
   const door = exploring && !near && !viewer.isActive ? pickDoor(SCREEN_CENTER) : null;
+  bookTarget = exploring && !near && !viewer.isActive && !libraryPanel.isOpen ? pickBook(SCREEN_CENTER) : null;
+  rooms.setLibraryHover(bookTarget);
   doorTarget = door !== null && door.distance <= DOOR_REACH && !rooms.isLeafOpen(door.id) ? door.id : null;
   card.update(focused, exploring || (viewer.isActive && viewer.infoVisible), viewer.isActive);
   minimap.update(museum.camera, focused && artworkOf(focused).id, exploring);
   roomMap.update(museum.camera);
-  const target: AimTarget = near ? 'view-near' : doorTarget ? 'open-door' : 'none';
+  const target: AimTarget = near ? 'view-near' : doorTarget ? 'open-door' : bookTarget ? 'open-book' : 'none';
   aimHint.update(controls.isLocked && exploring, target);
 });
 
@@ -230,6 +266,8 @@ document.addEventListener('keydown', (event) => {
     viewer.requestStart(card.current);
     event.preventDefault();
   } else if (doorTarget && openDoor(doorTarget)) {
+    event.preventDefault();
+  } else if (bookTarget && openBook(bookTarget)) {
     event.preventDefault();
   }
 });

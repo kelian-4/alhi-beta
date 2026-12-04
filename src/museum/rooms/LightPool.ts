@@ -10,8 +10,11 @@ export class LightPool {
   private readonly fadeDuration: number;
   private level = 1;
 
-  constructor(scene: THREE.Scene, size: number, fadeDuration: number) {
+  private readonly capped: boolean;
+
+  constructor(scene: THREE.Scene, size: number, fadeDuration: number, capped = false) {
     this.fadeDuration = fadeDuration;
+    this.capped = capped;
     for (let index = 0; index < size; index++) {
       const light = new THREE.SpotLight(SPOT_COLOR, 0, 0, Math.PI / 6, SPOT_PENUMBRA, 2);
       scene.add(light, light.target);
@@ -21,7 +24,7 @@ export class LightPool {
   }
 
   assign(groups: readonly THREE.Object3D[]): void {
-    if (groups.length > this.lights.length) console.warn(`Sala con ${groups.length} quadri ma solo ${this.lights.length} faretti`);
+    if (groups.length > this.lights.length && !this.capped) console.warn(`Sala con ${groups.length} quadri ma solo ${this.lights.length} faretti`);
     this.lights.forEach((light, index) => {
       const group = groups[index];
       light.intensity = 0;

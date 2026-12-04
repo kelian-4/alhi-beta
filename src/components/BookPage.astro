@@ -94,10 +94,6 @@ const initials = (name: string) =>
         {page.people.map((person: any) => (
           <li
             class="person"
-            data-key={person.key}
-            data-name={person.name}
-            data-section={page.section}
-            data-page={page.folio}
             title={person.text ? `${person.name} — ${person.text}` : person.name}
           >
             {person.photoUrl ? (

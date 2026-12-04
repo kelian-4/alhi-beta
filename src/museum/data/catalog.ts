@@ -16,10 +16,27 @@ export interface MuseumHall {
   outsideUrl: string;
 }
 
+export interface CourseSupport {
+  nom: string;
+  ext: string;
+  url: string;
+}
+
+export interface LibraryCourse {
+  filiere: string;
+  filiereLabel: string;
+  intitule: string;
+  annee: string;
+  period: string;
+  volumeHoraire: number | null;
+  supports: CourseSupport[];
+}
+
 export interface MuseumCatalog {
   periods: MuseumPeriod[];
   art: Artwork[];
   hall: MuseumHall;
+  courses: LibraryCourse[];
 }
 
 export function readCatalog(): MuseumCatalog {
@@ -35,5 +52,6 @@ export function readCatalog(): MuseumCatalog {
       modelsBase: data.hall?.modelsBase ?? '',
       outsideUrl: data.hall?.outsideUrl ?? '',
     },
+    courses: Array.isArray(data.courses) ? data.courses : [],
   };
 }

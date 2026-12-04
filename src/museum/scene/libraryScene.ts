@@ -1,8 +1,14 @@
 import * as THREE from 'three';
+import { bookGroupKey, createBookGeometry } from '../../lib/book-geometry.mjs';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { leatherCanvas, pageEdgeCanvas, spineCanvas } from '../../lib/cover-art.mjs';
 import { FRONT_Z, planCaseRows } from '../../lib/shelf-books.mjs';
+import type { LibraryCourse } from '../data/catalog';
+import { LIBRARY_EGGS } from '../data/libraryEggs';
+import { language } from '../i18n/language';
 import {
   LAMP_HEIGHT,
+  type BookSlot,
   type LibraryBox,
   type LibraryKind,
   type LibraryPlan,
@@ -20,7 +26,10 @@ const COLORS: Record<LibraryKind, { color: number; emissive: number }> = {
   wainscot: { color: 0x4a2c18, emissive: 0x2a170a },
   wood: { color: 0x6b4426, emissive: 0x3a2412 },
   table: { color: 0x7a4a2a, emissive: 0x3a2412 },
+  rug: { color: 0x7a2530, emissive: 0x2f0f15 },
 };
+
+const COURSE_COLORS = ['#ad233a', '#1f6f6b', '#c98a1e', '#3d5fa3', '#6b3f8c', '#3f7a3a', '#b8542a', '#2f6f8f'];
 
 const READING_WALL = { color: 0x6f8a66, emissive: 0x24351f };
 const WOOD_TILE = 1.2;
@@ -31,10 +40,21 @@ export interface LibraryScene {
   dispose(): void;
 }
 
+export interface LibraryBookRef {
+  kind: 'course' | 'egg';
+  index: number;
+}
+
+export interface ReadingRoomScene extends LibraryScene {
+  pickables: THREE.Mesh[];
+  setHovered(mesh: THREE.Mesh | null): void;
+}
+
 export interface ReadingRoomOptions {
   anisotropy: number;
   woodUrl?: string;
-  woodHorizontalUrl?: string;
+  courses?: readonly LibraryCourse[];
+  lowDetail?: boolean;
 }
 
 function signTexture(name: string): THREE.CanvasTexture {
@@ -58,7 +78,15 @@ function toBox3(box: LibraryBox): THREE.Box3 {
   return new THREE.Box3(new THREE.Vector3(...box.min), new THREE.Vector3(...box.max));
 }
 
-function addBoxes(group: THREE.Group, boxes: LibraryBox[], materialOf: (box: LibraryBox) => THREE.Material, geometries: THREE.BufferGeometry[], scaleUv: boolean): void {
+function addBoxes(
+  group: THREE.Group,
+  boxes: LibraryBox[],
+  materialOf: (box: LibraryBox) => THREE.Material,
+  geometries: THREE.BufferGeometry[],
+  scaleUv: boolean,
+  merge = false,
+): void {
+  const merged = new Map<THREE.Material, THREE.BufferGeometry[]>();
   for (const box of boxes) {
     const sx = box.max[0] - box.min[0];
     const sy = box.max[1] - box.min[1];
@@ -81,12 +109,59 @@ function addBoxes(group: THREE.Group, boxes: LibraryBox[], materialOf: (box: Lib
         }
       });
     }
+    const cx = (box.min[0] + box.max[0]) / 2;
+    const cy = (box.min[1] + box.max[1]) / 2;
+    const cz = (box.min[2] + box.max[2]) / 2;
+    const material = materialOf(box);
+    if (merge) {
+      geometry.translate(cx, cy, cz);
+      const list = merged.get(material) ?? [];
+      list.push(geometry);
+      merged.set(material, list);
+      continue;
+    }
     geometries.push(geometry);
-    const mesh = new THREE.Mesh(geometry, materialOf(box));
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.name = box.name;
-    mesh.position.set((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2);
+    mesh.position.set(cx, cy, cz);
     group.add(mesh);
   }
+  let counter = 0;
+  for (const [material, list] of merged) {
+    const geometry = mergeGeometries(list, false);
+    for (const part of list) part.dispose();
+    geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `bib-fusion-${counter++}`;
+    group.add(mesh);
+  }
+}
+
+function tileTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const ctx = createTextureCanvas(size, size);
+  const cell = size / 2;
+  for (let y = 0; y < 2; y++) {
+    for (let x = 0; x < 2; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#efe6d2' : '#2f4a3a';
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * cell, 0);
+    ctx.lineTo(i * cell, size);
+    ctx.moveTo(0, i * cell);
+    ctx.lineTo(size, i * cell);
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(ctx.canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
 }
 
 export function createLibraryScene(plan: LibraryPlan, labels: { name: string }): LibraryScene {
@@ -107,6 +182,20 @@ export function createLibraryScene(plan: LibraryPlan, labels: { name: string }):
   };
   addBoxes(group, plan.boxes, materialOf, geometries, false);
 
+  const tiles = tileTexture();
+  textures.push(tiles);
+  const tileWidth = plan.tiles.maxX - plan.tiles.minX;
+  const tileDepth = plan.tiles.maxZ - plan.tiles.minZ;
+  tiles.repeat.set(tileWidth / (plan.tiles.size * 2), tileDepth / (plan.tiles.size * 2));
+  const tileGeometry = new THREE.PlaneGeometry(tileWidth, tileDepth);
+  geometries.push(tileGeometry);
+  const tileMaterial = new THREE.MeshStandardMaterial({ map: tiles, emissiveMap: tiles, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.35 });
+  const tileFloor = new THREE.Mesh(tileGeometry, tileMaterial);
+  tileFloor.name = 'carreaux';
+  tileFloor.rotation.x = -Math.PI / 2;
+  tileFloor.position.set((plan.tiles.minX + plan.tiles.maxX) / 2, 0.002, (plan.tiles.minZ + plan.tiles.maxZ) / 2);
+  group.add(tileFloor);
+
   const texture = signTexture(labels.name);
   textures.push(texture);
   const signGeometry = new THREE.PlaneGeometry(plan.sign.width, plan.sign.height);
@@ -126,6 +215,7 @@ export function createLibraryScene(plan: LibraryPlan, labels: { name: string }):
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials.values()) material.dispose();
       signMaterial.dispose();
+      tileMaterial.dispose();
       for (const item of textures) item.dispose();
     },
   };
@@ -144,7 +234,7 @@ function glowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRoomOptions): LibraryScene {
+export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRoomOptions): ReadingRoomScene {
   const group = new THREE.Group();
   group.name = 'salle-bibliotheque';
   const geometries: THREE.BufferGeometry[] = [];
@@ -176,7 +266,7 @@ export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRo
     }
     return material;
   };
-  addBoxes(group, plan.boxes, materialOf, geometries, true);
+  addBoxes(group, plan.boxes, materialOf, geometries, true, true);
 
   const wood = new Set([...woodMaterials]);
   if (options.woodUrl && wood.size > 0) {
@@ -218,22 +308,23 @@ export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRo
   floor.position.set((plan.interior.minX + plan.interior.maxX) / 2, 0.002, (plan.interior.minZ + plan.interior.maxZ) / 2);
   group.add(floor);
 
-  const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  geometries.push(unitBox);
+  const unitBox = createBookGeometry(Boolean(options.lowDetail));
+  const singleBox = createBookGeometry(true);
+  geometries.push(unitBox, singleBox);
   const edgeTexture = trackTexture(new THREE.CanvasTexture(pageEdgeCanvas()));
   edgeTexture.colorSpace = THREE.SRGBColorSpace;
   const edgeMaterial = track(new THREE.MeshStandardMaterial({ map: edgeTexture, emissiveMap: edgeTexture, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.9 }));
-  const bookGroups = new Map<string, { color: string; band: boolean; variant: number; matrices: THREE.Matrix4[] }>();
+  const bookGroups = new Map<string, { color: string; band: boolean; matrices: THREE.Matrix4[] }>();
   const placer = new THREE.Object3D();
   const caseMatrix = new THREE.Matrix4();
   for (const item of plan.cases) {
     caseMatrix.makeRotationY(item.rotation).setPosition(item.x, 0, item.z);
-    for (const row of planCaseRows(item.salt)) {
+    for (const row of planCaseRows(item.salt, plan.reserved[item.name] ?? {})) {
       for (const book of row.books) {
-        const key = `${book.color}|${book.band}|${book.seed % 2}`;
+        const key = bookGroupKey(book, Boolean(options.lowDetail));
         let entry = bookGroups.get(key);
         if (!entry) {
-          entry = { color: book.color, band: book.band, variant: book.seed % 2, matrices: [] };
+          entry = { color: book.color, band: book.band, matrices: [] };
           bookGroups.set(key, entry);
         }
         placer.position.set(book.x, book.y, FRONT_Z - book.d / 2 + book.pull);
@@ -246,24 +337,32 @@ export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRo
   }
   const leatherCache = new Map<string, THREE.MeshStandardMaterial>();
   const darkCache = new Map<string, THREE.MeshStandardMaterial>();
+  const coverOf = (color: string): THREE.MeshStandardMaterial => {
+    let cover = leatherCache.get(color);
+    if (!cover) {
+      const leather = trackTexture(new THREE.CanvasTexture(leatherCanvas(color, 3, 64)));
+      leather.colorSpace = THREE.SRGBColorSpace;
+      cover = track(new THREE.MeshStandardMaterial({ map: leather, emissiveMap: leather, emissive: 0xffffff, emissiveIntensity: 0.38, roughness: 0.62 }));
+      leatherCache.set(color, cover);
+    }
+    return cover;
+  };
+  const darkOf = (color: string): THREE.MeshStandardMaterial => {
+    let dark = darkCache.get(color);
+    if (!dark) {
+      dark = track(new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.45), emissive: new THREE.Color(color).multiplyScalar(0.18), roughness: 0.85 }));
+      darkCache.set(color, dark);
+    }
+    return dark;
+  };
   for (const [key, entry] of bookGroups) {
-    const spineTexture = trackTexture(new THREE.CanvasTexture(spineCanvas({ color: entry.color, band: entry.band, title: null, seed: entry.variant + 1 })));
+    const spineTexture = trackTexture(new THREE.CanvasTexture(spineCanvas({ color: entry.color, band: entry.band, title: null, seed: 1 })));
     spineTexture.colorSpace = THREE.SRGBColorSpace;
     spineTexture.anisotropy = options.anisotropy;
     const spine = track(new THREE.MeshStandardMaterial({ map: spineTexture, emissiveMap: spineTexture, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.58 }));
-    let cover = leatherCache.get(entry.color);
-    if (!cover) {
-      const leather = trackTexture(new THREE.CanvasTexture(leatherCanvas(entry.color, 3, 64)));
-      leather.colorSpace = THREE.SRGBColorSpace;
-      cover = track(new THREE.MeshStandardMaterial({ map: leather, emissiveMap: leather, emissive: 0xffffff, emissiveIntensity: 0.38, roughness: 0.62 }));
-      leatherCache.set(entry.color, cover);
-    }
-    let dark = darkCache.get(entry.color);
-    if (!dark) {
-      dark = track(new THREE.MeshStandardMaterial({ color: new THREE.Color(entry.color).multiplyScalar(0.45), emissive: new THREE.Color(entry.color).multiplyScalar(0.18), roughness: 0.85 }));
-      darkCache.set(entry.color, dark);
-    }
-    const mesh = new THREE.InstancedMesh(unitBox, [cover, cover, edgeMaterial, dark, spine, edgeMaterial], entry.matrices.length);
+    const cover = coverOf(entry.color);
+    const dark = darkOf(entry.color);
+    const mesh = new THREE.InstancedMesh(unitBox, options.lowDetail ? [cover, spine] : [cover, edgeMaterial, dark, spine], entry.matrices.length);
     entry.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.instanceMatrix.needsUpdate = true;
     mesh.name = `bib-livres-${key}`;
@@ -297,8 +396,69 @@ export function createReadingRoomScene(plan: ReadingRoomPlan, options: ReadingRo
     pool.rotation.x = -Math.PI / 2;
   });
 
+  const pickables: THREE.Mesh[] = [];
+  const courses = options.courses ?? [];
+  const filieres = [...new Set(courses.map((course) => course.filiere))];
+  const owners = new Map<string, THREE.Group>();
+  for (const item of plan.cases) {
+    const owner = new THREE.Group();
+    owner.name = item.name;
+    owner.position.set(item.x, 0, item.z);
+    owner.rotation.y = item.rotation;
+    group.add(owner);
+    owners.set(item.name, owner);
+  }
+  const lang = language();
+  plan.slots.forEach((slot: BookSlot) => {
+    const owner = owners.get(slot.caseName);
+    if (!owner) return;
+    let color: string;
+    let title: string;
+    if (slot.kind === 'course') {
+      const course = courses[slot.index];
+      if (!course) return;
+      color = COURSE_COLORS[filieres.indexOf(course.filiere) % COURSE_COLORS.length];
+      title = course.intitule;
+    } else {
+      const egg = LIBRARY_EGGS[slot.index];
+      color = egg.color;
+      title = egg.title[lang];
+    }
+    const spineTexture = trackTexture(new THREE.CanvasTexture(spineCanvas({ color, band: true, title, seed: 7 + slot.index + (slot.kind === 'egg' ? 100 : 0) })));
+    spineTexture.colorSpace = THREE.SRGBColorSpace;
+    spineTexture.anisotropy = options.anisotropy;
+    const spine = track(new THREE.MeshStandardMaterial({ map: spineTexture, emissiveMap: spineTexture, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.55 }));
+    const cover = coverOf(color);
+    const mesh = new THREE.Mesh(singleBox, [cover, spine]);
+    mesh.name = `bib-${slot.kind}-${slot.index}`;
+    mesh.scale.set(slot.w, slot.h, slot.d);
+    mesh.position.set(slot.x, slot.y, FRONT_Z - slot.d / 2 + slot.pull);
+    mesh.rotation.z = -slot.tilt;
+    const ref: LibraryBookRef = { kind: slot.kind, index: slot.index };
+    mesh.userData.libraryBook = ref;
+    mesh.userData.restZ = mesh.position.z;
+    mesh.userData.spine = spine;
+    owner.add(mesh);
+    pickables.push(mesh);
+  });
+  let hovered: THREE.Mesh | null = null;
+  const setHovered = (mesh: THREE.Mesh | null): void => {
+    if (mesh === hovered) return;
+    if (hovered) {
+      hovered.position.z = hovered.userData.restZ as number;
+      (hovered.userData.spine as THREE.MeshStandardMaterial).emissiveIntensity = 0.5;
+    }
+    hovered = mesh;
+    if (mesh) {
+      mesh.position.z = (mesh.userData.restZ as number) + 0.035;
+      (mesh.userData.spine as THREE.MeshStandardMaterial).emissiveIntensity = 1.2;
+    }
+  };
+
   return {
     group,
+    pickables,
+    setHovered,
     colliders: plan.colliders.map(toBox3),
     dispose() {
       group.removeFromParent();

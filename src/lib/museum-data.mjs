@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { getDataRoot, loadPeriodData, loadPeriods, PLACEHOLDER_PHOTO } from "./data.mjs";
+import { getDataRoot, loadCourseEntries, loadPeriodData, loadPeriods, PLACEHOLDER_PHOTO } from "./data.mjs";
 import { filiereLabel, filiereLabelEn } from "./labels.mjs";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -301,5 +301,5 @@ export async function buildArtPool({ base = "", artDir = ART_DIR } = {}) {
 export async function buildMuseumCatalog({ root = getDataRoot(), base = "", brandDir, contributorsFile, artDir } = {}) {
   const periods = [];
   for (const period of loadPeriods(root)) periods.push(await buildPeriodCatalog(period, { root, base }));
-  return { periods, art: await buildArtPool({ base, artDir }), hall: await buildHallCatalog({ base, brandDir, contributorsFile }) };
+  return { periods, art: await buildArtPool({ base, artDir }), hall: await buildHallCatalog({ base, brandDir, contributorsFile }), courses: loadCourseEntries({ root, base }) };
 }

@@ -12,8 +12,9 @@ import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
 import { buildDecor } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
-import { createLibraryScene, createReadingRoomScene, type LibraryScene } from '../scene/libraryScene';
-import { LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_LENGTH, planLibrary, planReadingRoom } from './libraryPlan';
+import type { LibraryCourse } from '../data/catalog';
+import { createLibraryScene, createReadingRoomScene, type LibraryScene, type ReadingRoomScene } from '../scene/libraryScene';
+import { LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_LENGTH, orderCourses, planLibrary, planReadingRoom } from './libraryPlan';
 import { VIEW_INTERVAL_MS, extraWanted, isSeen, levelFor, wantsImages } from './viewPolicy';
 import { roomBox, seenBy, viewFrustum } from './viewCulling';
 import { planOutside } from './outsidePlan';
@@ -51,10 +52,12 @@ export interface RoomManagerOptions {
   layout: LayoutOptions;
   barriers: BarrierConfig;
   hang: HangOptions;
-  lights: { count: number; fadeDuration: number };
+  lights: { count: number; fadeDuration: number; capped?: boolean };
   modelsBase: string;
   outsideUrl: string;
   libraryAssets?: { wood?: string };
+  libraryCourses?: readonly LibraryCourse[];
+  libraryLowDetail?: boolean;
   environment?: THREE.Texture;
   onRoomChange: (room: RoomInfo, total: number) => void;
 }
@@ -73,7 +76,7 @@ interface Slot {
   outside: THREE.Mesh | null;
   outsideScene: OutsideScene | null;
   library: LibraryScene | null;
-  reading: LibraryScene | null;
+  reading: ReadingRoomScene | null;
   lastSeen: number;
   outsideSeen: number;
   librarySeen: number;
@@ -102,7 +105,7 @@ export class RoomManager {
     this.roomsGroup.name = 'rooms';
     this.artworksRoot.name = 'artworks';
     options.scene.add(this.roomsGroup, this.artworksRoot);
-    this.lights = new LightPool(options.scene, options.lights.count, options.lights.fadeDuration);
+    this.lights = new LightPool(options.scene, options.lights.count, options.lights.fadeDuration, options.lights.capped);
     options.renderer.domElement.addEventListener('webglcontextrestored', () => this.reloadImages());
   }
 
@@ -123,6 +126,18 @@ export class RoomManager {
 
   roomOf(index: number): Room | null {
     return this.slots[index]?.room ?? null;
+  }
+
+  get libraryBooks(): readonly THREE.Mesh[] {
+    return this.slots.find((slot) => slot.info.hall)?.reading?.pickables ?? [];
+  }
+
+  setLibraryHover(mesh: THREE.Mesh | null): void {
+    this.slots.find((slot) => slot.info.hall)?.reading?.setHovered(mesh);
+  }
+
+  libraryCourse(index: number): LibraryCourse | undefined {
+    return orderCourses(this.options.libraryCourses ?? [])[index];
   }
 
   get currentRoom(): Room | null {
@@ -509,8 +524,9 @@ export class RoomManager {
   private ensureReading(slot: Slot): void {
     const { room, info } = slot;
     if (!room || !info.library || slot.reading) return;
-    const plan = planReadingRoom({ bounds: info.bounds, wallThickness: this.options.room.wallThickness });
-    slot.reading = createReadingRoomScene(plan, { anisotropy: this.options.renderer.capabilities.getMaxAnisotropy(), woodUrl: this.options.libraryAssets?.wood });
+    const courses = orderCourses(this.options.libraryCourses ?? []);
+    const plan = planReadingRoom({ bounds: info.bounds, wallThickness: this.options.room.wallThickness, courseCount: courses.length });
+    slot.reading = createReadingRoomScene(plan, { anisotropy: this.options.hang.maxAnisotropy, woodUrl: this.options.libraryAssets?.wood, courses, lowDetail: this.options.libraryLowDetail });
     room.group.add(slot.reading.group);
     this.colliders.push(...slot.reading.colliders);
   }

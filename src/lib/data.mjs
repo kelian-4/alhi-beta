@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { cleanLabel } from "./labels.mjs";
+import { cleanLabel, filiereLabel } from "./labels.mjs";
 
 export const PLACEHOLDER_PHOTO = "placeholder.png";
 export const FILIERE_NON_RENSEIGNEE = "Filiere non renseignee";
@@ -150,4 +150,25 @@ export function loadAllCourses(root = getDataRoot()) {
     }
   }
   return all;
+}
+
+export function safeLink(url) {
+  return typeof url === "string" && /^(https:\/\/[^\s"'<>\\]+|\/(?!\/)[^\s"'<>\\]*)$/.test(url) ? url : null;
+}
+
+export function loadCourseEntries({ root = getDataRoot(), base = "" } = {}) {
+  return loadAllCourses(root).map((c) => ({
+    filiere: c.filiere,
+    filiereLabel: filiereLabel(c.filiere),
+    intitule: c.intitule,
+    annee: c.annee,
+    period: c.period,
+    volumeHoraire: c.volumeHoraire,
+    supports: c.supports
+      .map((f) => {
+        const url = safeLink(f.url) ?? (f.relPath ? `${base}/data/${f.relPath.split(/[\\/]/).map(encodeURIComponent).join("/")}` : null);
+        return url ? { nom: f.nom, ext: f.ext, url } : null;
+      })
+      .filter(Boolean),
+  }));
 }

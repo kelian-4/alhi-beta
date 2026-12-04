@@ -1,4 +1,4 @@
-import { CASE, FRONT_Z, rowGeometry } from '../../lib/shelf-books.mjs';
+import { CASE, FRONT_Z, extentOf, rowGeometry } from '../../lib/shelf-books.mjs';
 import type { RoomBounds } from '../scene/Room';
 
 export const LIBRARY_WIDTH = 3.2;
@@ -14,7 +14,13 @@ export const READING_HEIGHT = 3.6;
 export const TABLE_SIZE = { x: 1, z: 2.2, top: 0.76, thickness: 0.05 };
 export const LAMP_HEIGHT = 0.42;
 
-export type LibraryKind = 'wall' | 'floor' | 'ceiling' | 'frame' | 'light' | 'wainscot' | 'wood' | 'table';
+export const TILE_SIZE = 0.5;
+export const COURSE_ROW = 2;
+export const COURSES_PER_CASE = 14;
+export const COURSE_BOOK = { w: 0.05, gap: 0.006, depth: 0.26 };
+export const CHAIR = { seat: 0.44, seatHeight: 0.45, back: 0.46 };
+
+export type LibraryKind = 'wall' | 'floor' | 'ceiling' | 'frame' | 'light' | 'wainscot' | 'wood' | 'table' | 'rug';
 
 export interface LibraryBox {
   name: string;
@@ -38,6 +44,7 @@ export interface LibraryInput {
 
 export interface LibraryPlan {
   interior: { minX: number; maxX: number; minZ: number; maxZ: number };
+  tiles: { minX: number; maxX: number; minZ: number; maxZ: number; size: number };
   boxes: LibraryBox[];
   colliders: LibraryBox[];
   sign: LibrarySign;
@@ -57,12 +64,111 @@ export interface LibraryLamp {
   z: number;
 }
 
+export interface BookSlot {
+  kind: 'course' | 'egg';
+  index: number;
+  caseName: string;
+  row: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  d: number;
+  tilt: number;
+  pull: number;
+}
+
+export type ReservedSpans = Record<string, Record<number, { from: number; to: number }>>;
+
 export interface ReadingRoomPlan {
   interior: { minX: number; maxX: number; minZ: number; maxZ: number };
   boxes: LibraryBox[];
   colliders: LibraryBox[];
   cases: LibraryCase[];
   lamps: LibraryLamp[];
+  slots: BookSlot[];
+  reserved: ReservedSpans;
+}
+
+export interface CourseLike {
+  period: string;
+  filiere: string;
+  annee: string;
+  intitule: string;
+}
+
+export function orderCourses<T extends CourseLike>(courses: readonly T[]): T[] {
+  return [...courses].sort(
+    (a, b) => a.period.localeCompare(b.period) || a.filiere.localeCompare(b.filiere) || a.annee.localeCompare(b.annee) || a.intitule.localeCompare(b.intitule),
+  );
+}
+
+const CASE_ORDER = ['meuble-ouest-0', 'meuble-ouest-1', 'meuble-nord-0', 'meuble-nord-1', 'meuble-sud-0', 'meuble-sud-1'];
+
+const EGG_SPOTS: { caseName: string; row: number; at: number; w: number; fill: number; tilt: number; pull: number }[] = [
+  { caseName: 'meuble-nord-0', row: 3, at: -1.2, w: 0.06, fill: 0.9, tilt: 0, pull: 0 },
+  { caseName: 'meuble-nord-1', row: 1, at: 1, w: 0.055, fill: 0.8, tilt: 0, pull: 0 },
+  { caseName: 'meuble-sud-0', row: 4, at: 0.6, w: 0.065, fill: 0.95, tilt: 0, pull: 0 },
+  { caseName: 'meuble-sud-1', row: 3, at: -0.9, w: 0.05, fill: 0.85, tilt: 0.28, pull: 0 },
+  { caseName: 'meuble-ouest-0', row: 1, at: -1.3, w: 0.06, fill: 0.9, tilt: 0, pull: 0 },
+  { caseName: 'meuble-ouest-1', row: 4, at: 1.2, w: 0.07, fill: 0.78, tilt: 0, pull: 0.02 },
+  { caseName: 'meuble-nord-0', row: 0, at: 0.5, w: 0.055, fill: 0.92, tilt: 0, pull: 0 },
+  { caseName: 'meuble-sud-1', row: 0, at: 1.4, w: 0.07, fill: 0.95, tilt: 0, pull: 0.05 },
+];
+export const EGG_COUNT = EGG_SPOTS.length;
+
+export function planBookSlots(courseCount: number): { slots: BookSlot[]; reserved: ReservedSpans } {
+  const rows = rowGeometry();
+  const slots: BookSlot[] = [];
+  const reserved: ReservedSpans = {};
+  const clear = CASE.depth - 0.06;
+  const used = Math.min(CASE_ORDER.length, Math.ceil(courseCount / COURSES_PER_CASE));
+  const perCase = used > 0 ? Math.ceil(courseCount / used) : 0;
+  const pitch = COURSE_BOOK.w + COURSE_BOOK.gap;
+  let next = 0;
+  for (let c = 0; c < used && next < courseCount; c++) {
+    const caseName = CASE_ORDER[c];
+    const count = Math.min(perCase, courseCount - next);
+    const width = count * pitch - COURSE_BOOK.gap;
+    const row = rows[COURSE_ROW];
+    for (let i = 0; i < count; i++) {
+      slots.push({
+        kind: 'course',
+        index: next + i,
+        caseName,
+        row: COURSE_ROW,
+        x: round(-width / 2 + COURSE_BOOK.w / 2 + i * pitch),
+        y: round(row.floor + (row.height * 0.9) / 2),
+        w: COURSE_BOOK.w,
+        h: round(row.height * 0.9),
+        d: Math.min(clear, COURSE_BOOK.depth),
+        tilt: 0,
+        pull: 0,
+      });
+    }
+    (reserved[caseName] ??= {})[COURSE_ROW] = { from: round(-width / 2 - 0.04), to: round(width / 2 + 0.04) };
+    next += count;
+  }
+  EGG_SPOTS.forEach((spot, index) => {
+    const row = rows[spot.row];
+    const h = row.height * spot.fill;
+    const extent = extentOf(spot.w, h, spot.tilt);
+    slots.push({
+      kind: 'egg',
+      index,
+      caseName: spot.caseName,
+      row: spot.row,
+      x: spot.at,
+      y: round(row.floor + (h / 2) * Math.cos(spot.tilt) + (spot.w / 2) * Math.sin(spot.tilt)),
+      w: spot.w,
+      h: round(h),
+      d: Math.min(clear, 0.24),
+      tilt: spot.tilt,
+      pull: spot.pull,
+    });
+    (reserved[spot.caseName] ??= {})[spot.row] = { from: round(spot.at - extent / 2 - 0.03), to: round(spot.at + extent / 2 + 0.03) };
+  });
+  return { slots, reserved };
 }
 
 const box = (name: string, kind: LibraryKind, minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number): LibraryBox => ({
@@ -73,6 +179,10 @@ const box = (name: string, kind: LibraryKind, minX: number, maxX: number, minY: 
 });
 
 const round = (value: number): number => Math.round(value * 10000) / 10000 + 0;
+
+export interface ReadingInput extends LibraryInput {
+  courseCount?: number;
+}
 
 export function planLibrary(input: LibraryInput): LibraryPlan {
   const { bounds, wallThickness } = input;
@@ -107,6 +217,7 @@ export function planLibrary(input: LibraryInput): LibraryPlan {
 
   return {
     interior,
+    tiles: { minX: interior.minX, maxX: bounds.west + 0.01, minZ: interior.minZ, maxZ: interior.maxZ, size: TILE_SIZE },
     boxes,
     colliders: walls,
     sign: { x: westX + frameDepth + 0.03, y: LIBRARY_DOOR_HEIGHT + 0.5, z: centerZ, width: 1.9, height: 0.5 },
@@ -150,8 +261,8 @@ export function caseFootprint(item: LibraryCase): LibraryBox {
   );
 }
 
-export function planReadingRoom(input: LibraryInput): ReadingRoomPlan {
-  const { bounds } = input;
+export function planReadingRoom(input: ReadingInput): ReadingRoomPlan {
+  const { bounds, courseCount = 0 } = input;
   const corridor = planLibrary(input);
   const westX = corridor.interior.minX;
   const centerZ = (bounds.north + bounds.south) / 2;
@@ -221,5 +332,34 @@ export function planReadingRoom(input: LibraryInput): ReadingRoomPlan {
     lamps.push({ x: round(x), y: surface, z: round(centerZ + (index === 0 ? -0.7 : 0.7)) });
   });
 
-  return { interior, boxes, colliders, cases, lamps };
+  const rugCenter = west + 4.5;
+  boxes.push(box('bib-tapis', 'rug', rugCenter - 2.6, rugCenter + 2.6, 0.002, 0.012, centerZ - 2, centerZ + 2));
+  for (const offset of [1, 3.7, 6.3, 9]) {
+    boxes.push(box(`bib-poutre-${offset}`, 'wood', west + offset - 0.15, west + offset + 0.15, top - 0.24, top, interior.minZ, interior.maxZ));
+  }
+
+  const seat = CHAIR.seat;
+  [west + 3.2, west + 5.8].forEach((tx, t) => {
+    for (const side of [-1, 1]) {
+      for (const along of [-0.55, 0.55]) {
+        const name = `bib-chaise-${t}-${side}-${along}`;
+        const cx = tx + side * (half.x + 0.32);
+        const cz = centerZ + along;
+        boxes.push(box(`${name}-assise`, 'wood', cx - seat / 2, cx + seat / 2, CHAIR.seatHeight - 0.04, CHAIR.seatHeight, cz - seat / 2, cz + seat / 2));
+        for (const lx of [-1, 1]) {
+          for (const lz of [-1, 1]) {
+            const px = cx + lx * (seat / 2 - 0.035);
+            const pz = cz + lz * (seat / 2 - 0.035);
+            boxes.push(box(`${name}-pied-${lx}-${lz}`, 'wood', px - 0.025, px + 0.025, 0, CHAIR.seatHeight - 0.04, pz - 0.025, pz + 0.025));
+          }
+        }
+        const backX = cx + side * (seat / 2 - 0.02);
+        boxes.push(box(`${name}-dossier`, 'wood', backX - 0.02, backX + 0.02, CHAIR.seatHeight, CHAIR.seatHeight + CHAIR.back, cz - seat / 2, cz + seat / 2));
+        colliders.push(box(`${name}-emprise`, 'wood', cx - seat / 2, cx + seat / 2, 0, CHAIR.seatHeight + CHAIR.back, cz - seat / 2, cz + seat / 2));
+      }
+    }
+  });
+
+  const { slots, reserved } = planBookSlots(courseCount);
+  return { interior, boxes, colliders, cases, lamps, slots, reserved };
 }

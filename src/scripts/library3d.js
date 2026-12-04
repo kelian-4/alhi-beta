@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { gsap } from "gsap";
 import woodUrl from "../assets/library/wood.webp";
 import woodHorizontalUrl from "../assets/library/wood-h.webp";
+import { bookGroupKey, createBookGeometry } from "../lib/book-geometry.mjs";
+import { createFrameMonitor, currentTier, lowerTier } from "../lib/quality.mjs";
 import { coverCanvas, heroColors, leatherCanvas, makeCanvas, mulberry, pageEdgeCanvas, spineCanvas } from "../lib/cover-art.mjs";
 import { createParquetTexture } from "../museum/scene/parquet.ts";
 import { FLOOR_TONES } from "../museum/data/roomStyle.ts";
@@ -87,12 +89,13 @@ export async function startLibrary({ library, host, periods, onReady }) {
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) return null;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  let tier = currentTier();
+  const renderer = new THREE.WebGLRenderer({ antialias: tier.antialias, powerPreference: tier.name === "basse" ? "default" : "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatio));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = tier.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -104,7 +107,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x120d09);
   scene.fog = new THREE.Fog(0x120d09, 7, 16);
-  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), tier.anisotropy);
   const camera = new THREE.PerspectiveCamera(BASE_VIEW.fov, 1, 0.05, 60);
 
   const loader = new THREE.TextureLoader();
@@ -184,7 +187,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
     box(CASE.width - 2 * CASE.side, CASE.plank, CASE.depth - 0.01, plankMat, 0, row.floor - CASE.plank / 2, -CASE.depth / 2 + FRONT_Z, caseGroup);
   }
 
-  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitBox = createBookGeometry(tier.name === "basse");
   const cache = new Map();
   const cached = (key, make) => {
     if (!cache.has(key)) cache.set(key, make());
@@ -196,7 +199,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const groups = new Map();
   for (const row of plan.rows) {
     for (const book of row.books) {
-      const key = `${book.color}|${book.band}|${book.seed % 2}`;
+      const key = bookGroupKey(book, tier.name === "basse");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(book);
     }
@@ -205,10 +208,10 @@ export async function startLibrary({ library, host, periods, onReady }) {
   for (const [key, list] of groups) {
     const first = list[0];
     const spine = cached(`spine|${key}`, () =>
-      new THREE.MeshStandardMaterial({ map: tex(spineCanvas({ color: first.color, band: first.band, title: null, seed: (first.seed % 2) + 1 }), anisotropy), roughness: 0.58 }));
+      new THREE.MeshStandardMaterial({ map: tex(spineCanvas({ color: first.color, band: first.band, title: null, seed: 1 }), anisotropy), roughness: 0.58 }));
     const cover = cached(`cover|${first.color}`, () => new THREE.MeshStandardMaterial({ map: tex(leatherCanvas(first.color, 3, 64), anisotropy), roughness: 0.62 }));
     const dark = cached(`dark|${first.color}`, () => new THREE.MeshStandardMaterial({ color: shade(first.color, 0.45), roughness: 0.85 }));
-    const mesh = new THREE.InstancedMesh(unitBox, [cover, cover, edgeMaterial, dark, spine, edgeMaterial], list.length);
+    const mesh = new THREE.InstancedMesh(unitBox, tier.name === "basse" ? [cover, spine] : [cover, edgeMaterial, dark, spine], list.length);
     list.forEach((book, i) => {
       placer.position.set(book.x, book.y, FRONT_Z - book.d / 2 + book.pull);
       placer.rotation.set(0, 0, -book.tilt);
@@ -292,8 +295,8 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const lampLight = new THREE.SpotLight(0xffc880, 3.5, 7, 1.15, 0.8, 2);
   lampLight.position.set(LAMP.x, TABLE.top + LAMP.height - 0.03, LAMP.z);
   lampLight.target.position.set(0.1, TABLE.top, TABLE.z + 0.1);
-  lampLight.castShadow = true;
-  lampLight.shadow.mapSize.set(1024, 1024);
+  lampLight.castShadow = tier.shadows;
+  lampLight.shadow.mapSize.set(Math.max(512, tier.shadowSize / 2), Math.max(512, tier.shadowSize / 2));
   lampLight.shadow.bias = -0.0004;
   lampLight.shadow.normalBias = 0.02;
   lampLight.shadow.radius = 5;
@@ -301,8 +304,8 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const keyLight = new THREE.SpotLight(0xffd9a6, 26, 12, 0.7, 0.85, 1.4);
   keyLight.position.set(-1.8, 3.1, 3.2);
   keyLight.target.position.set(0, 1.4, -0.1);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1536, 1536);
+  keyLight.castShadow = tier.shadows;
+  keyLight.shadow.mapSize.set(Math.max(512, tier.shadowSize * 0.75), Math.max(512, tier.shadowSize * 0.75));
   keyLight.shadow.bias = -0.0003;
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 4;
@@ -315,7 +318,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   windowLight.position.set(4, 2.5, 2);
   scene.add(windowLight);
 
-  const dustCount = 180;
+  const dustCount = tier.dust ? 180 : 0;
   const dustPositions = new Float32Array(dustCount * 3);
   const dustSeed = mulberry(99);
   for (let i = 0; i < dustCount; i++) {
@@ -326,7 +329,7 @@ export async function startLibrary({ library, host, periods, onReady }) {
   const dustGeometry = new THREE.BufferGeometry();
   dustGeometry.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
   const dust = new THREE.Points(dustGeometry, new THREE.PointsMaterial({ size: 0.014, map: tex(softCircle(), anisotropy), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe3b5 }));
-  scene.add(dust);
+  if (dustCount > 0) scene.add(dust);
 
   const lying = new THREE.Quaternion().setFromRotationMatrix(
     new THREE.Matrix4().makeBasis(
@@ -370,10 +373,26 @@ export async function startLibrary({ library, host, periods, onReady }) {
   window.addEventListener("resize", resize);
 
   const state = { busy: false, paused: false, hovered: null, last: 0 };
+  const monitor = createFrameMonitor();
+  function degrade() {
+    if (tier.name === "basse") return;
+    tier = lowerTier(tier);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatio));
+    renderer.shadowMap.enabled = tier.shadows;
+    lampLight.castShadow = tier.shadows;
+    keyLight.castShadow = tier.shadows;
+    scene.traverse((object) => {
+      if (object.material) [].concat(object.material).forEach((material) => (material.needsUpdate = true));
+    });
+    resize();
+  }
   function frame(time) {
     requestAnimationFrame(frame);
     if (state.paused || document.hidden) return;
-    if (!reduce) {
+    if (tier.minFrameMs && time - state.last < tier.minFrameMs - 1) return;
+    if (monitor.push(time - state.last)) degrade();
+    state.last = time;
+    if (!reduce && dustCount > 0) {
       const attr = dustGeometry.attributes.position;
       for (let i = 0; i < dustCount; i++) {
         attr.array[i * 3 + 1] += 0.00006 * (1 + (i % 5));

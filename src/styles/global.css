@@ -572,26 +572,28 @@ a { color: inherit; }
 @media (max-width: 720px) { .nav nav { display: none; } }
 
 .nav--wood {
-  background: linear-gradient(180deg, rgba(62, 39, 24, 0.88), rgba(34, 21, 13, 0.92));
-  border: 1px solid rgba(217, 183, 110, 0.5);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 226, 180, 0.2), 0 22px 45px -12px rgba(0, 0, 0, 0.75);
-  color: #f0e4c6;
+  gap: 0.6rem; padding: 0.28rem 0.35rem 0.28rem 0.6rem;
+  background: rgba(20, 12, 7, 0.4); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(217, 183, 110, 0.16); box-shadow: none; color: #f0e4c6;
+  opacity: 0.6; transition: opacity 0.25s ease;
 }
-.nav--wood img { box-sizing: content-box; height: 26px; padding: 4px 10px; background: #f3ead6; border-radius: 999px; }
-.nav--wood nav { border-left-color: rgba(217, 183, 110, 0.35); }
-.nav--wood nav a { color: #f0e4c6; }
+.nav--wood:hover, .nav--wood:focus-within { opacity: 1; }
+.nav--wood img { box-sizing: content-box; height: 16px; padding: 2px 7px; background: rgba(243, 234, 214, 0.92); border-radius: 999px; }
+.nav--wood nav { gap: 0.9rem; padding-left: 0.7rem; border-left-color: rgba(217, 183, 110, 0.22); }
+.nav--wood nav a { font-size: 0.6rem; letter-spacing: 0.06em; color: rgba(240, 228, 198, 0.85); }
 .nav--wood nav a::after { background: #d9b76e; }
 .nav--wood nav a:hover, .nav--wood nav a.active { color: #f3d089; }
-.nav--wood .out { background: linear-gradient(180deg, #e0c07a, #b8913f); color: #2a1a0c; }
-.nav--wood .out:hover { background: linear-gradient(180deg, #f3d089, #d9b76e); }
+.nav--wood .out { padding: 0.35rem 0.75rem; font-size: 0.6rem; background: transparent; border: 1px solid rgba(217, 183, 110, 0.5); color: #e6c878; }
+.nav--wood .out:hover { background: rgba(217, 183, 110, 0.18); }
 @media (max-width: 720px) {
-  .nav--wood { gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 0.7rem; }
-  .nav--wood nav { display: flex; gap: 0.7rem; padding-left: 0.7rem; }
-  .nav--wood nav a { font-size: 0.62rem; letter-spacing: 0.05em; }
-  .nav--wood .out { padding: 0.5rem 0.8rem; font-size: 0.62rem; }
-  .nav--wood img { height: 22px; padding: 3px 7px; }
+  .nav--wood { gap: 0.4rem; padding: 0.25rem 0.3rem 0.25rem 0.5rem; }
+  .nav--wood nav { display: flex; gap: 0.6rem; padding-left: 0.5rem; }
+  .nav--wood nav a { font-size: 0.56rem; letter-spacing: 0.04em; }
+  .nav--wood .out { padding: 0.3rem 0.6rem; font-size: 0.56rem; }
+  .nav--wood img { height: 14px; padding: 2px 6px; }
 }
 @media (max-width: 440px) { .nav--wood nav a:first-child { display: none; } }
+@media (hover: none) { .nav--wood { opacity: 0.75; } }
 
 .hero2 {
   position: relative;

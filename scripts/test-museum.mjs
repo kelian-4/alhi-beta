@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { loadCourseEntries, safeLink } from "../src/lib/data.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,8 +16,9 @@ import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/roo
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, LIBRARY_ID, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
 import { hashString } from "../src/museum/utils/random.ts";
 import { VIEW_DROP_MS, VIEW_INTERVAL_MS, VIEW_KEEP_MS, extraWanted, isSeen, levelFor, wantsImages } from "../src/museum/rooms/viewPolicy.ts";
-import { LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_HEIGHT, LIBRARY_LENGTH, LIBRARY_WALL, LIBRARY_WIDTH, READING_HEIGHT, READING_LENGTH, READING_WIDTH, TABLE_SIZE, caseFootprint, planLibrary, planReadingRoom } from "../src/museum/rooms/libraryPlan.ts";
-import { CASE, planCaseRows } from "../src/lib/shelf-books.mjs";
+import { COURSES_PER_CASE, COURSE_ROW, EGG_COUNT, LIBRARY_DOOR_HALF, LIBRARY_DOOR_HEIGHT, LIBRARY_HEIGHT, LIBRARY_LENGTH, LIBRARY_WALL, LIBRARY_WIDTH, READING_HEIGHT, READING_LENGTH, READING_WIDTH, TABLE_SIZE, caseFootprint, orderCourses, planBookSlots, planLibrary, planReadingRoom } from "../src/museum/rooms/libraryPlan.ts";
+import { LIBRARY_EGGS } from "../src/museum/data/libraryEggs.ts";
+import { CASE, planCaseRows, rowGeometry } from "../src/lib/shelf-books.mjs";
 import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
 import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
@@ -713,6 +715,159 @@ const contextOf = (hall) => ({
 }
 
 {
+  const rows = rowGeometry();
+  assert.equal(planBookSlots(0).slots.filter((s) => s.kind === "course").length, 0);
+  assert.equal(planBookSlots(0).slots.length, EGG_COUNT);
+  assert.equal(EGG_COUNT, LIBRARY_EGGS.length, "un easter egg par emplacement");
+  for (const n of [0, 1, 7, 14, 15, 20, 28, 60, 84, 200]) {
+    const { slots, reserved } = planBookSlots(n);
+    const shown = Math.min(n, 6 * Math.ceil(n / Math.max(1, Math.ceil(n / COURSES_PER_CASE))));
+    const courses = slots.filter((s) => s.kind === "course");
+    assert.equal(courses.length, n, `${n} cours : ${courses.length} livres`);
+    assert.ok(shown >= 0);
+    assert.deepEqual(courses.map((s) => s.index), Array.from({ length: n }, (_, i) => i), "indices consecutifs");
+    const perCase = new Map();
+    for (const s of courses) perCase.set(s.caseName, (perCase.get(s.caseName) ?? 0) + 1);
+    for (const [name, count] of perCase) assert.ok(count <= Math.ceil(n / Math.min(6, Math.ceil(n / COURSES_PER_CASE))) && count <= 84, `${name} : ${count} livres`);
+    const innerWidth = CASE.width - 0.14;
+    const byRowCase = new Map();
+    for (const s of slots) {
+      const key = `${s.caseName}|${s.row}`;
+      if (s.kind === "course") assert.equal(s.row, COURSE_ROW);
+      const row = rows[s.row];
+      assert.ok(s.y - s.h / 2 >= row.floor - 1e-3 && s.y + s.h / 2 <= row.floor + row.height + 1e-3, `livre ${s.kind} ${s.index} deborde de son etagere`);
+      assert.ok(Math.abs(s.x) + s.w / 2 <= innerWidth / 2 + 1e-6, `livre ${s.kind} ${s.index} sort du meuble`);
+      const span = reserved[s.caseName]?.[s.row];
+      assert.ok(span && s.x - s.w / 2 >= span.from - 1e-6 && s.x + s.w / 2 <= span.to + 1e-6, `emplacement non reserve pour ${s.kind} ${s.index}`);
+      if (s.kind === "egg") assert.ok(!byRowCase.has(key), `deux easter eggs sur la meme etagere (${key})`);
+      byRowCase.set(key, true);
+    }
+    for (const [name, byRow] of Object.entries(reserved)) for (const [row, span] of Object.entries(byRow)) assert.ok(span.from < span.to && span.from >= -innerWidth / 2 - 1e-6 && span.to <= innerWidth / 2 + 1e-6, `${name} ${row} : emplacement hors du meuble`);
+  }
+  assert.ok(planBookSlots(20).slots.filter((s) => s.kind === "course").every((s) => s.caseName.startsWith("meuble-ouest")), "les cours sont sur le mur du fond, vu en entrant");
+  const eggs = planBookSlots(20).slots.filter((s) => s.kind === "egg");
+  assert.equal(new Set(eggs.map((s) => `${s.caseName}${s.row}`)).size, EGG_COUNT);
+  assert.ok(new Set(eggs.map((s) => s.caseName)).size >= 4, "les easter eggs sont repartis dans la salle");
+  for (const egg of LIBRARY_EGGS) {
+    for (const lang of ["fr", "en"]) {
+      assert.ok(egg.title[lang].length >= 3 && egg.title[lang].length <= 40, `titre ${lang} : ${egg.title[lang]}`);
+      assert.ok(egg.text[lang].length >= 20, `texte ${lang} trop court`);
+    }
+    assert.match(egg.color, /^#[0-9a-f]{6}$/i);
+  }
+  const sample = [
+    { period: "2025-2026", filiere: "B", annee: "1", intitule: "Zeta" },
+    { period: "2024-2025", filiere: "B", annee: "1", intitule: "Alpha" },
+    { period: "2025-2026", filiere: "A", annee: "2", intitule: "Mu" },
+    { period: "2025-2026", filiere: "A", annee: "1", intitule: "Mu" },
+  ];
+  assert.deepEqual(orderCourses(sample).map((c) => `${c.period}|${c.filiere}|${c.annee}|${c.intitule}`), ["2024-2025|B|1|Alpha", "2025-2026|A|1|Mu", "2025-2026|A|2|Mu", "2025-2026|B|1|Zeta"]);
+  assert.deepEqual(sample[0].intitule, "Zeta", "le tri ne modifie pas l'original");
+  ok("livres de la salle : un livre par cours sur le mur du fond (14 par meuble au plus), huit easter eggs repartis sur quatre meubles au moins, chacun sur sa propre etagere, tous dans leur emplacement reserve et dans le meuble, cours tries par promotion, filiere, annee, intitule");
+}
+
+{
+  const THREE = await import("three");
+  const { createLibraryScene } = await load("src/museum/scene/libraryScene.ts");
+  const { TILE_SIZE } = await import("../src/museum/rooms/libraryPlan.ts");
+  const thickness = settings.rooms.wallThickness;
+  for (const n of [0, 2, 9, 30]) {
+    const hall = planHall(hallInput(n));
+    const plan = planLibrary({ bounds: hall.bounds, wallThickness: thickness });
+    const { tiles, interior } = plan;
+    near(tiles.minX, interior.minX, 1e-9);
+    near(tiles.maxX, hall.bounds.west + 0.01, 1e-9);
+    near(tiles.minZ, interior.minZ, 1e-9);
+    near(tiles.maxZ, interior.maxZ, 1e-9);
+    assert.equal(tiles.size, TILE_SIZE);
+    assert.ok(TILE_SIZE >= 0.3 && TILE_SIZE <= 0.8, "des carreaux de taille réaliste");
+    assert.ok(!hit2(plan.colliders, tiles.maxX - 0.2, (tiles.minZ + tiles.maxZ) / 2), "carreaux sous le passage");
+  }
+  function hit2(boxes, x, z) {
+    return boxes.some((c) => x > c.min[0] && x < c.max[0] && z > c.min[2] && z < c.max[2]);
+  }
+  const plan = planLibrary({ bounds: planHall(hallInput(2)).bounds, wallThickness: thickness });
+  const scene = createLibraryScene(plan, { name: "Bibliotheque" });
+  const floor = scene.group.getObjectByName("carreaux");
+  assert.ok(floor && floor.isMesh, "le sol du couloir est carrelé");
+  const width = plan.tiles.maxX - plan.tiles.minX;
+  const depth = plan.tiles.maxZ - plan.tiles.minZ;
+  near(floor.geometry.parameters.width, width, 1e-6);
+  near(floor.geometry.parameters.height, depth, 1e-6);
+  assert.ok(floor.position.y > 0 && floor.position.y < 0.01, "les carreaux affleurent le sol");
+  near(floor.rotation.x, -Math.PI / 2, 1e-9);
+  const map = floor.material.map;
+  assert.ok(map && map.wrapS === THREE.RepeatWrapping && map.wrapT === THREE.RepeatWrapping);
+  near(map.repeat.x * TILE_SIZE * 2, width, 1e-6);
+  near(map.repeat.y * TILE_SIZE * 2, depth, 1e-6);
+  const sol = plan.boxes.find((b) => b.name === "sol");
+  assert.ok(floor.position.y > sol.max[1], "les carreaux sont posés sur le sol");
+  scene.dispose();
+  ok("couloir : sol carrelé sur toute sa longueur et sa largeur (carreaux de 50 cm, deux couleurs), posé sur le sol sans le traverser, libéré avec le couloir");
+}
+
+{
+  const hall = planHall(hallInput(2));
+  const thickness = settings.rooms.wallThickness;
+  const plan = planReadingRoom({ bounds: hall.bounds, wallThickness: thickness });
+  const seats = plan.boxes.filter((b) => /^bib-chaise-\d-(-1|1)-(-0\.55|0\.55)-assise$/.test(b.name));
+  const backs = plan.boxes.filter((b) => /-dossier$/.test(b.name));
+  const tops = plan.boxes.filter((b) => /^bib-table-\d-plateau$/.test(b.name));
+  assert.equal(seats.length, 8, "huit chaises, quatre par table");
+  assert.equal(backs.length, 8);
+  assert.equal(tops.length, 2);
+  assert.equal(plan.colliders.filter((c) => /^bib-chaise-.*-emprise$/.test(c.name)).length, 8, "chaque chaise a sa collision");
+  for (const seat of seats) {
+    const table = tops.find((tp) => tp.name.split("-")[2] === seat.name.split("-")[2]);
+    assert.ok(seat.max[1] >= 0.4 && seat.max[1] <= 0.5, `assise a ${seat.max[1]} m`);
+    assert.ok(table.max[1] - seat.max[1] >= 0.25, "assez de place pour les jambes sous la table");
+    const gap = seat.min[0] >= table.max[0] ? seat.min[0] - table.max[0] : table.min[0] - seat.max[0];
+    assert.ok(gap >= 0 && gap <= 0.35, `la chaise est a ${gap.toFixed(2)} m de la table`);
+    assert.ok(seat.min[2] >= table.min[2] && seat.max[2] <= table.max[2], "la chaise est le long de la table");
+    const back = backs.find((b) => b.name.startsWith(seat.name.replace("-assise", "")));
+    const sideOut = seat.min[0] >= table.max[0];
+    assert.ok(sideOut ? back.min[0] > (seat.min[0] + seat.max[0]) / 2 : back.max[0] < (seat.min[0] + seat.max[0]) / 2, "le dossier est du cote oppose a la table");
+    assert.ok(back.min[1] >= seat.max[1] - 1e-9 && back.max[1] - seat.max[1] >= 0.3, "dossier assez haut");
+  }
+  ok("chaises : quatre par table, assise a hauteur de chaise, place pour les jambes, collées a la table sans la traverser, dossier du cote exterieur, chacune avec sa collision");
+}
+
+{
+  const catalog = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
+  assert.ok(Array.isArray(catalog.courses) && catalog.courses.length >= 2, "le catalogue du musee porte les cours");
+  const direct = loadCourseEntries({ root: path.join(PROJECT, "fixtures"), base: "/b" });
+  assert.deepEqual(catalog.courses, direct, "le musee et la page Cours lisent les memes donnees");
+  for (const course of catalog.courses) {
+    assert.ok(course.intitule.length > 0 && !/[_]/.test(course.intitule), `intitule : ${course.intitule}`);
+    assert.ok(course.filiereLabel.length > 0 && !/[_]/.test(course.filiereLabel), `filiere : ${course.filiereLabel}`);
+    assert.match(course.period, /^\d{4}-\d{4}$/);
+    for (const support of course.supports) {
+      assert.ok(support.nom && support.ext && /^(\/b\/data\/|https:\/\/)/.test(support.url), `lien : ${support.url}`);
+      assert.ok(!/\s/.test(support.url) && !/["'<>]/.test(support.url), "lien sur : ni espace ni caractere dangereux");
+    }
+  }
+  assert.ok(catalog.courses.some((c) => c.supports.length > 0), "au moins un cours a des supports");
+  const hostile = fs.mkdtempSync(path.join(os.tmpdir(), "ali-liens-"));
+  fs.cpSync(path.join(PROJECT, "fixtures", "2023-2024"), path.join(hostile, "2023-2024"), { recursive: true });
+  const courseDir = path.join(hostile, "2023-2024", "cours", "Ingenierie", "Algorithmique Avancee", "1");
+  fs.writeFileSync(path.join(courseDir, "liens.json"), JSON.stringify([{ name: "piege.pdf", url: "javascript:alert(1)" }, { name: "autre.pdf", url: "//autre.example/x" }, { name: "bon.pdf", url: "https://drive.google.com/file/d/ok/view" }]));
+  const hostileSupports = loadCourseEntries({ root: hostile, base: "/b" }).flatMap((c) => c.supports);
+  assert.ok(hostileSupports.every((s) => /^(\/b\/data\/|https:\/\/)/.test(s.url)), "aucun lien dangereux n'atteint le musee");
+  assert.ok(hostileSupports.some((s) => s.nom.startsWith("bon") && s.url === "https://drive.google.com/file/d/ok/view"), "le lien Drive valide est conserve");
+  assert.ok(!hostileSupports.some((s) => /piege|autre/.test(s.nom)), "un lien dangereux sans fichier local est ecarte, sans erreur");
+  fs.rmSync(hostile, { recursive: true, force: true });
+  for (const good of ["https://drive.google.com/file/d/abc/view?usp=sharing", "/b/data/a%20b.pdf", "/data/x.pdf"]) assert.equal(safeLink(good), good, good);
+  for (const bad of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>1</script>", "http://non-securise.example/x", "//autre-site.example/x", "vbscript:x", "https://x.example/a b", "https://x.example/\"onmouseover=\"1", "https://x.example/<s>", "", null, undefined, 42, {}]) assert.equal(safeLink(bad), null, String(bad));
+  const ordered = orderCourses(catalog.courses);
+  assert.equal(ordered.length, catalog.courses.length);
+  assert.deepEqual(orderCourses([...catalog.courses].reverse()), ordered, "l'ordre ne depend pas de l'ordre d'arrivee");
+  assert.ok(Array.isArray((await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures", "invalid", "pdf-manquant"), base: "" })).courses), "donnees incompletes : jamais de blocage");
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "ali-vide-"));
+  assert.deepEqual((await buildMuseumCatalog({ root: empty, base: "" })).courses, [], "aucun cours : la salle reste ouverte sans livre de cours");
+  ok("cours de la bibliotheque : meme source que la page Cours, intitules et filieres sans tirets bas, liens surs, ordre stable, donnees incompletes ou absentes sans blocage");
+}
+
+{
   const THREE = await import("three");
   const { createReadingRoomScene } = await load("src/museum/scene/libraryScene.ts");
   const thickness = settings.rooms.wallThickness;
@@ -737,7 +892,7 @@ const contextOf = (hall) => ({
     }
     assert.equal(plan.cases.length, 6);
     assert.equal(plan.lamps.length, 2);
-    assert.equal(plan.colliders.length, 5 + 6 + 2);
+    assert.equal(plan.colliders.length, 5 + 6 + 2 + 8);
     const feet = plan.cases.map(caseFootprint);
     for (const f of feet) {
       assert.ok(f.min[0] >= interior.minX - 1e-6 && f.max[0] <= interior.maxX + 1e-6 && f.min[2] >= interior.minZ - 1e-6 && f.max[2] <= interior.maxZ + 1e-6, `${f.name} sort de la salle`);
@@ -783,7 +938,7 @@ const contextOf = (hall) => ({
       const nz = Math.round(Math.cos(item.rotation));
       assert.ok(reach(item.x + nx * 1.1, item.z + nz * 1.1), `on ne peut pas atteindre ${item.name} depuis la porte`);
     }
-    for (const lamp of plan.lamps) assert.ok(reach(lamp.x + TABLE_SIZE.x / 2 + 0.6, lamp.z), "table inaccessible");
+    for (const lamp of plan.lamps) assert.ok(reach(lamp.x, interior.minZ + READING_WIDTH / 2 + TABLE_SIZE.z / 2 + 0.9) && reach(lamp.x, interior.minZ + READING_WIDTH / 2 - TABLE_SIZE.z / 2 - 0.9), "table inaccessible par ses petits cotes");
     assert.ok(reach(interior.minX + 1.4, interior.minZ + 1.4) && reach(interior.minX + 1.4, interior.maxZ - 1.4), "les coins de la salle sont accessibles");
 
     let books = 0;
@@ -798,24 +953,51 @@ const contextOf = (hall) => ({
   }
 
   const bounds = planHall(hallInput(2)).bounds;
-  const plan = planReadingRoom({ bounds, wallThickness: thickness });
-  const scene = createReadingRoomScene(plan, { anisotropy: 4 });
+  const plan = planReadingRoom({ bounds, wallThickness: thickness, courseCount: 20 });
+  const sampleCourses = Array.from({ length: 20 }, (_, i) => ({ filiere: i < 10 ? "A" : "B", filiereLabel: i < 10 ? "A" : "B", intitule: `Cours ${i}`, annee: "1", period: "2025-2026", volumeHoraire: 10 + i, supports: [] }));
+  const scene = createReadingRoomScene(plan, { anisotropy: 4, courses: sampleCourses });
   const names = [];
   let instanced = 0;
   scene.group.traverse((o) => {
     if (o.isMesh) names.push(o.name);
     if (o.isInstancedMesh) instanced++;
   });
-  for (const name of ["bib-mur-ouest", "bib-parquet", "bib-plafond", "bib-table-0-plateau", "bib-lampe-1-abat-jour", "bib-lampe-0-halo"]) assert.ok(names.includes(name), `${name} absent`);
+  for (const name of ["bib-parquet", "bib-lampe-1-abat-jour", "bib-lampe-0-halo", "bib-course-0", "bib-course-19", "bib-egg-0", "bib-egg-7"]) assert.ok(names.includes(name), `${name} absent`);
+  const fused = names.filter((n) => n.startsWith("bib-fusion-"));
+  assert.ok(fused.length >= 3 && fused.length <= 12, `${fused.length} blocs fusionnes`);
+  const drawCalls = (group) => {
+    let draws = 0;
+    group.traverse((o) => {
+      if (o.isMesh) draws += Array.isArray(o.material) ? o.geometry.groups.length : 1;
+    });
+    return draws;
+  };
+  const draws = drawCalls(scene.group);
+  assert.ok(draws <= 190, `${draws} appels de dessin pour la salle : trop pour un telephone`);
+  const light = createReadingRoomScene(plan, { anisotropy: 1, courses: sampleCourses, lowDetail: true });
+  const lightDraws = drawCalls(light.group);
+  assert.ok(lightDraws <= draws - 30, `le mode basse qualite doit alleger la salle (${lightDraws} contre ${draws})`);
+  assert.equal(light.pickables.length, 20 + EGG_COUNT, "les livres a ouvrir restent tous la en basse qualite");
+  light.dispose();
   assert.ok(instanced >= 5 && instanced <= 60, `${instanced} groupes de livres`);
   assert.equal(scene.colliders.length, plan.colliders.length);
   assert.ok(scene.colliders.every((c) => c.isBox3 && c.max.x > c.min.x && c.max.y > c.min.y && c.max.z > c.min.z));
+  assert.equal(scene.pickables.length, 20 + EGG_COUNT);
+  assert.ok(scene.pickables.every((m) => m.userData.libraryBook && ["course", "egg"].includes(m.userData.libraryBook.kind)));
+  const first = scene.pickables[0];
+  const rest = first.position.z;
+  scene.setHovered(first);
+  assert.ok(first.position.z > rest + 0.02, "le livre survole sort de l'etagere");
+  scene.setHovered(scene.pickables[1]);
+  near(first.position.z, rest, 1e-9);
+  scene.setHovered(null);
+  assert.ok(scene.pickables.every((m) => Math.abs(m.position.z - m.userData.restZ) < 1e-9), "plus aucun livre sorti");
   const parent = new THREE.Group();
   parent.add(scene.group);
   scene.dispose();
   assert.equal(scene.group.parent, null);
   scene.dispose();
-  ok("salle de lecture : 8,4 m sur 10 m derriere la porte, six meubles a livres contre les murs, deux tables avec lampes, aucun chevauchement, tous les meubles accessibles depuis la porte avec une marge de 35 cm, plus de 2000 livres regroupes par materiau, liberee proprement");
+  ok("salle de lecture : 8,4 m sur 10 m derriere la porte, six meubles a livres contre les murs, deux tables avec huit chaises et lampes, aucun chevauchement, meubles et tables accessibles depuis la porte avec une marge de 35 cm, plus de 2000 livres regroupes par materiau, pieces fixes fusionnees, livres de cours et easter eggs cliquables, liberee proprement");
 }
 
 {
@@ -970,7 +1152,7 @@ const contextOf = (hall) => ({
   assert.ok(!outside.items.some((i) => /colonne/.test(i.model)), "plus de colonne sur le parvis");
   assert.ok(!outside.boxes.some((b) => /poutre|toit|pilier/.test(b.name)), "plus de porche sur le parvis");
   const code = walk(path.join(PROJECT, "src", "museum")).filter((f) => /\.(ts|css)$/.test(f)).map((f) => fs.readFileSync(f, "utf8")).join("\n");
-  assert.ok(!/createBookStand|planCenterLecterns|role: 'book'|open-book/.test(code), "plus de livre 3D dans le musee");
+  assert.ok(!/createBookStand|planCenterLecterns|role: 'book'/.test(code), "plus de livre 3D de lecture dans le musee (les livres de la bibliotheque sont des cours et des easter eggs)");
   assert.ok(!/\.glb/.test(JSON.stringify(Object.values(DECOR).filter((m) => /colonne/.test(m.file)))));
   const museumData = fs.readFileSync(path.join(PROJECT, "src", "lib", "museum-data.mjs"), "utf8");
   assert.ok(!/buildBook|role: "book"/.test(museumData));

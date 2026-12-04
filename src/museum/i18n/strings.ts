@@ -32,6 +32,16 @@ const fr = {
   },
   library: {
     name: 'Bibliothèque',
+    open: 'Cliquez pour ouvrir ce livre',
+    close: 'Fermer',
+    course: 'Cours',
+    secret: 'Livre mystère',
+    promotion: 'Promotion',
+    hours: 'Volume horaire',
+    hoursValue: (hours: number) => `${hours} h`,
+    supports: 'Supports de cours',
+    noSupport: 'Aucun support pour le moment.',
+    openSupport: (name: string) => `Ouvrir ${name}`,
   },
   hall: {
     caption: 'Hall des promotions',
@@ -111,6 +121,16 @@ const en: Strings = {
   },
   library: {
     name: 'Library',
+    open: 'Click to open this book',
+    close: 'Close',
+    course: 'Course',
+    secret: 'Mystery book',
+    promotion: 'Class',
+    hours: 'Hours',
+    hoursValue: (hours: number) => `${hours} h`,
+    supports: 'Course materials',
+    noSupport: 'No material yet.',
+    openSupport: (name: string) => `Open ${name}`,
   },
   hall: {
     caption: 'Hall of the classes',

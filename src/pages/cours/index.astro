@@ -1,25 +1,11 @@
 ---
 import Layout from "../../layouts/Layout.astro";
-import { loadAllCourses, loadPeriods } from "../../lib/data.mjs";
-import { filiereLabel } from "../../lib/labels.mjs";
+import { loadCourseEntries, loadPeriods } from "../../lib/data.mjs";
 
 const base = import.meta.env.BASE_URL;
-const allCourses = loadAllCourses();
 const periods = loadPeriods();
 
-const coursesData = allCourses.map((c) => ({
-  filiere: c.filiere,
-  filiereLabel: filiereLabel(c.filiere),
-  intitule: c.intitule,
-  annee: c.annee,
-  period: c.period,
-  volumeHoraire: c.volumeHoraire,
-  supports: c.supports.map((f) => ({
-    nom: f.nom,
-    ext: f.ext,
-    url: f.url ?? `${base}/data/${f.relPath.split(/[\\/]/).map(encodeURIComponent).join("/")}`,
-  })),
-}));
+const coursesData = loadCourseEntries({ base });
 ---
 
 <Layout title="Cours" protected={true} navActive="cours" fullBleed={true}>
