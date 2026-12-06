@@ -1,4 +1,4 @@
-import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL, type Mount } from '../data/decor.ts';
+import { BENCH_POOL, CEILING_POOL, CENTER_POOL, CHAIR_POOL, CORNER_POOL, DECOR, EDGE_POOL, TABLE_POOL, WALL_POOL, type Mount } from '../data/decor.ts';
 import { seededRandom } from '../utils/random.ts';
 import type { Opening, RoomBounds, WallId } from '../scene/Room';
 
@@ -391,9 +391,17 @@ export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorO
       corner(sx, sz);
     }
   };
-  const sideTarget = (): { x: number; z: number } => {
-    const targets = [focus, { x: centerX, z: bounds.north }, { x: centerX, z: bounds.south }, { x: bounds.west, z: centerZ }, { x: bounds.east, z: centerZ }];
-    return random() < 0.55 ? focus : targets[1 + Math.floor(random() * 4)];
+  const bench = (): DecorItem | null => {
+    const spans = (context.artSpans ?? []).map((span) => ({ wall: span.wall, mid: (span.from + span.to) / 2, length: Math.abs(span.to - span.from) }));
+    spans.sort((first, second) => second.length - first.length);
+    const view = spans[0];
+    if (!view) return null;
+    return put(BENCH_POOL, (model) => benchFacing(model, view.wall, view.mid, bounds));
+  };
+  const lounge = (): void => {
+    const table = put(TABLE_POOL, (model) => makeItem(model, centerX, centerZ, focus.x, focus.z));
+    if (!table) return;
+    for (const side of [-1, 1]) put(CHAIR_POOL, (model) => chairBeside(model, table, side));
   };
 
   const previous = memory.previousTemplate;
@@ -404,18 +412,12 @@ export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorO
 
   if (pick === 'coins') {
     pickCorners(4);
-    if (roomy && random() < 0.85) {
-      const target = sideTarget();
-      put(SEAT_POOL, (model) => makeItem(model, centerX, centerZ, target.x, target.z));
-    }
+    if (roomy && random() < 0.85) bench();
   } else if (pick === 'sculpture') {
     put(CENTER_POOL, (model) => makeItem(model, centerX, centerZ, focus.x, focus.z));
     pickCorners(2);
   } else if (pick === 'salon') {
-    const gap = 1.8;
-    const left = put(SEAT_POOL, (model) => makeItem(model, centerX - gap, centerZ, centerX + gap, centerZ));
-    if (left) put(SEAT_POOL, (model) => makeItem(model, centerX + gap, centerZ, centerX - gap, centerZ));
-    put(CENTER_POOL, (model) => makeItem(model, centerX, centerZ, focus.x, focus.z));
+    lounge();
     pickCorners(2);
   } else if (pick === 'galerie') {
     const alongX = random() < 0.5;
@@ -436,10 +438,7 @@ export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorO
     }
   } else {
     pickCorners(2);
-    if (roomy && random() < 0.5) {
-      const target = sideTarget();
-      put(SEAT_POOL, (model) => makeItem(model, centerX, centerZ, target.x, target.z));
-    }
+    if (roomy && random() < 0.5) bench();
   }
 
   if (placer.items.filter((item) => item.mount === 'floor').length < 2) pickCorners(4);
@@ -457,6 +456,23 @@ export function planRoomDecorDetailed(context: DecorContext, options: RoomDecorO
   memory.previous = new Set(chooser.used);
   memory.previousTemplate = pick;
   return { template: pick, items: placer.items };
+}
+
+export const BENCH_MARGIN = 0.12;
+export const CHAIR_MARGIN = 0.15;
+
+export function benchFacing(model: string, wall: WallId, mid: number, bounds: RoomBounds): DecorItem {
+  const reach = (item: DecorItem) => (wall === 'nord' || wall === 'sud' ? item.hz : item.hx) + SHADOW_DEPTH + BENCH_MARGIN;
+  if (wall === 'nord') return makeItem(model, mid, bounds.north + reach(makeItem(model, mid, bounds.north + 4, mid, bounds.north)), mid, bounds.north);
+  if (wall === 'sud') return makeItem(model, mid, bounds.south - reach(makeItem(model, mid, bounds.south - 4, mid, bounds.south)), mid, bounds.south);
+  if (wall === 'ovest') return makeItem(model, bounds.west + reach(makeItem(model, bounds.west + 4, mid, bounds.west, mid)), mid, bounds.west, mid);
+  return makeItem(model, bounds.east - reach(makeItem(model, bounds.east - 4, mid, bounds.east, mid)), mid, bounds.east, mid);
+}
+
+export function chairBeside(model: string, table: DecorItem, side: number): DecorItem {
+  const probe = makeItem(model, table.x + side * 3, table.z, table.x, table.z);
+  const x = table.x + side * (table.hx + probe.hx + CHAIR_MARGIN);
+  return makeItem(model, x, table.z, table.x, table.z);
 }
 
 export function onWall(model: string, wall: WallId, along: number, bounds: RoomBounds): DecorItem {

@@ -119,11 +119,15 @@ export const CORNER_POOL: readonly string[] = [
   'sculpture-kangourou',
 ];
 
-export const SEAT_POOL: readonly string[] = ['banc-pierre', 'banc-bois', 'canape', 'banquette', 'fauteuil', 'chaise-longue', 'chaise-spectateur', 'tabouret'];
+export const BENCH_POOL: readonly string[] = ['banc-pierre', 'banc-bois', 'banquette', 'canape'];
+
+export const CHAIR_POOL: readonly string[] = ['fauteuil', 'chaise-longue', 'chaise-spectateur', 'tabouret'];
+
+export const TABLE_POOL: readonly string[] = ['table-ronde', 'table-basse'];
+
+export const SEAT_POOL: readonly string[] = [...BENCH_POOL, ...CHAIR_POOL];
 
 export const CENTER_POOL: readonly string[] = [
-  'table-ronde',
-  'table-basse',
   'tambour',
   'vase-brise',
   'cristaux',
@@ -152,8 +156,6 @@ export const EDGE_POOL: readonly string[] = [
   'banc-pierre',
   'banc-bois',
   'canape',
-  'chaise-longue',
-  'table-basse',
   'tambour',
   'pot-fleuri',
 ];

@@ -1,6 +1,7 @@
 import type { PlayerControls } from '../controls/PlayerControls';
 import type { LibraryCourse } from '../data/catalog';
-import { LIBRARY_EGGS } from '../data/libraryEggs';
+import { browserStorage, bumpOpens, readFound, saveFound } from '../data/eggProgress';
+import { eggView } from '../data/libraryEggs';
 import { language } from '../i18n/language';
 import { t } from '../i18n/strings';
 
@@ -71,13 +72,17 @@ export class LibraryPanel {
     this.closeButton.textContent = text.close;
     this.root.classList.toggle('library-panel--egg', entry.kind === 'egg');
     if (entry.kind === 'egg') {
-      const egg = LIBRARY_EGGS[entry.index];
-      const lang = language();
-      this.title.textContent = egg.title[lang];
-      this.body.innerHTML = `<p class="library-panel__tag">${escapeHtml(text.secret)}</p>${egg.text[lang]
-        .split('\n')
-        .map((line) => `<p class="library-panel__line">${escapeHtml(line)}</p>`)
-        .join('')}`;
+      const storage = browserStorage();
+      const found = readFound(storage);
+      const view = eggView(entry.index, language(), { found, opens: bumpOpens(storage, entry.index), date: new Date() });
+      if (view.unlocked && !found.has(entry.index)) {
+        found.add(entry.index);
+        saveFound(storage, found);
+      }
+      this.title.textContent = view.title;
+      const lines = view.lines.map((line) => `<p class="library-panel__line">${escapeHtml(line)}</p>`).join('');
+      const hint = view.hint && view.unlocked ? `<p class="library-panel__hint"><span>${escapeHtml(text.hint)}</span> ${escapeHtml(view.hint)}</p>` : '';
+      this.body.innerHTML = `<p class="library-panel__tag">${escapeHtml(text.secretNumber(view.number, view.total))}</p>${lines}${hint}<p class="library-panel__progress">${escapeHtml(text.secretsFound(view.found, view.total))}</p>`;
       return;
     }
     const { course } = entry;

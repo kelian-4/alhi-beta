@@ -114,6 +114,10 @@ const EGG_SPOTS: { caseName: string; row: number; at: number; w: number; fill: n
   { caseName: 'meuble-ouest-1', row: 4, at: 1.2, w: 0.07, fill: 0.78, tilt: 0, pull: 0.02 },
   { caseName: 'meuble-nord-0', row: 0, at: 0.5, w: 0.055, fill: 0.92, tilt: 0, pull: 0 },
   { caseName: 'meuble-sud-1', row: 0, at: 1.4, w: 0.07, fill: 0.95, tilt: 0, pull: 0.05 },
+  { caseName: 'meuble-ouest-0', row: 3, at: 1.1, w: 0.06, fill: 0.9, tilt: 0, pull: 0 },
+  { caseName: 'meuble-ouest-1', row: 0, at: -1, w: 0.055, fill: 0.9, tilt: 0, pull: 0 },
+  { caseName: 'meuble-nord-1', row: 4, at: -0.8, w: 0.065, fill: 0.88, tilt: 0.22, pull: 0 },
+  { caseName: 'meuble-sud-0', row: 1, at: -1.1, w: 0.06, fill: 0.93, tilt: 0, pull: 0.03 },
 ];
 export const EGG_COUNT = EGG_SPOTS.length;
 

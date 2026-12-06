@@ -10,7 +10,7 @@ import { buildSync } from "esbuild";
 import { BRAND_PAINTINGS, CONTRIBUTORS_FILE, FRESCO_CAPACITY, LECTERN_PAGE, LECTERNS, OUTSIDE_FILE, buildArtPool, buildHallCatalog, buildMuseumCatalog, buildPeriodCatalog, fitBox, FRAME_BOX, WALL_COLORS } from "../src/lib/museum-data.mjs";
 import { filiereLabelEn } from "../src/lib/labels.mjs";
 import { chunkEvenly } from "../src/museum/rooms/chunk.ts";
-import { CEILING_POOL, CENTER_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, WALL_POOL } from "../src/museum/data/decor.ts";
+import { BENCH_POOL, CEILING_POOL, CENTER_POOL, CHAIR_POOL, CORNER_POOL, DECOR, EDGE_POOL, SEAT_POOL, TABLE_POOL, WALL_POOL } from "../src/museum/data/decor.ts";
 import { layoutPage, wrapWords } from "../src/museum/artworks/pageLayout.ts";
 import { LECTERN_RADIUS, LECTERN_SPACING, planLecterns } from "../src/museum/rooms/lecternPlan.ts";
 import { EXTERIOR_ID, EXTERIOR_MARGIN, HALL_MIN_DEPTH, HALL_MIN_WIDTH, LIBRARY_ID, doorSpacing, hallSpawn, planHall } from "../src/museum/rooms/hallPlan.ts";
@@ -433,6 +433,10 @@ const contextOf = (hall) => ({
     { bounds: area(12, 14, 30, -40), openings: [{ id: "sud", wall: "sud", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "ovest"], roomy: true },
     { bounds: area(20, 10, -12, -30), openings: [{ id: "ovest", wall: "ovest", offset: 0 }, { id: "est", wall: "est", offset: 0 }], artWalls: ["nord", "sud"], roomy: true },
     { bounds: area(6, 6, 0, 0), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord", "ovest", "est"], roomy: false },
+    { bounds: area(10, 10, 5, 5), openings: [{ id: "sud", wall: "sud", offset: 0 }], artWalls: ["nord"], roomy: true },
+    { bounds: area(10, 10, 8, -8), openings: [{ id: "nord", wall: "nord", offset: 0 }], artWalls: ["sud"], roomy: true },
+    { bounds: area(10, 10, 0, 20), openings: [{ id: "est", wall: "est", offset: 0 }], artWalls: ["ovest"], roomy: true },
+    { bounds: area(10, 10, -9, 9), openings: [{ id: "ovest", wall: "ovest", offset: 0 }], artWalls: ["est"], roomy: true },
   ];
   const spansFor = (bounds, walls) => walls.map((wall) => {
     const alongX = wall === "nord" || wall === "sud";
@@ -444,6 +448,12 @@ const contextOf = (hall) => ({
   });
   const wallHeight = settings.rooms.height;
   const kinds = new Set();
+  let centerBenches = 0;
+  let loungeChairs = 0;
+  const forwardOf = (item) => {
+    const angle = item.rotY - DECOR[item.model].yaw;
+    return { x: Math.sin(angle), z: Math.cos(angle) };
+  };
   for (const [index, scenario] of scenarios.entries()) {
     const lecterns = [];
     const obstacles = lecterns.map((l) => ({ minX: l.x - l.radius, maxX: l.x + l.radius, minZ: l.z - l.radius, maxZ: l.z + l.radius }));
@@ -463,6 +473,30 @@ const contextOf = (hall) => ({
       const ceiling = items.filter((i) => i.mount === "ceiling");
       assert.equal(new Set(items.map((i) => i.model)).size, items.length, `salle ${index}, graine ${seed}: un modele deux fois dans la salle`);
       if (scenario.roomy) assert.ok(floor.length >= 1, `salle ${index}, graine ${seed}: salle vide`);
+      for (const chair of floor.filter((i) => CHAIR_POOL.includes(i.model))) {
+        const table = floor.find((o) => TABLE_POOL.includes(o.model) && Math.hypot(o.x - chair.x, o.z - chair.z) <= o.hx + chair.hx + 0.6);
+        assert.ok(table, `${chair.model} : une chaise sans table (salle ${index}, graine ${seed})`);
+        const f = forwardOf(chair);
+        const dx = table.x - chair.x;
+        const dz = table.z - chair.z;
+        assert.ok((f.x * dx + f.z * dz) / Math.hypot(dx, dz) >= 0.97, `${chair.model} tourne le dos a la table (salle ${index}, graine ${seed})`);
+        loungeChairs++;
+      }
+      for (const seat of floor.filter((i) => BENCH_POOL.includes(i.model))) {
+        const r = rectOf(seat);
+        const names = ["ovest", "est", "nord", "sud"];
+        const gaps = [r.minX - scenario.bounds.west, scenario.bounds.east - r.maxX, r.minZ - scenario.bounds.north, scenario.bounds.south - r.maxZ];
+        if (gaps.some((g, k) => g <= 0.55 && !scenario.artWalls.includes(names[k]))) continue;
+        const f = forwardOf(seat);
+        const faces = context.artSpans.some((span) => {
+          const toward = { nord: { x: 0, z: -1 }, sud: { x: 0, z: 1 }, ovest: { x: -1, z: 0 }, est: { x: 1, z: 0 } }[span.wall];
+          const mid = (span.from + span.to) / 2;
+          const center = span.wall === "nord" || span.wall === "sud" ? seat.x : seat.z;
+          return f.x * toward.x + f.z * toward.z >= 0.99 && Math.abs(center - mid) < 0.02;
+        });
+        assert.ok(faces, `${seat.model} au milieu de la salle ne regarde pas les tableaux, centre sur eux (salle ${index}, graine ${seed})`);
+        centerBenches++;
+      }
       assert.ok(floor.length <= 8 && walls.length <= 1 && ceiling.length <= 1);
       assert.ok(floor.filter((i) => DECOR[i.model].statue).length <= 1, "deux statues dans la meme salle");
       for (const item of floor) {
@@ -518,6 +552,7 @@ const contextOf = (hall) => ({
     }
   }
   assert.equal(kinds.size, TEMPLATES.length, `compositions utilisees : ${[...kinds].join(", ")}`);
+  assert.ok(centerBenches >= 30 && loungeChairs >= 20, `regles de coherence peu exercees : ${centerBenches} bancs, ${loungeChairs} chaises`);
   for (const pool of [CORNER_POOL, SEAT_POOL, CENTER_POOL, EDGE_POOL, WALL_POOL, CEILING_POOL]) assert.ok(pool.every((m) => DECOR[m]));
   assert.ok(WALL_POOL.every((m) => DECOR[m].mount === "wall") && CEILING_POOL.every((m) => DECOR[m].mount === "ceiling"));
   assert.ok([...CORNER_POOL, ...SEAT_POOL, ...CENTER_POOL, ...EDGE_POOL].every((m) => (DECOR[m].mount ?? "floor") === "floor"));
@@ -751,7 +786,7 @@ const contextOf = (hall) => ({
   for (const egg of LIBRARY_EGGS) {
     for (const lang of ["fr", "en"]) {
       assert.ok(egg.title[lang].length >= 3 && egg.title[lang].length <= 40, `titre ${lang} : ${egg.title[lang]}`);
-      assert.ok(egg.text[lang].length >= 20, `texte ${lang} trop court`);
+      assert.ok(egg.special || egg.text[lang].length >= 20, `texte ${lang} trop court`);
     }
     assert.match(egg.color, /^#[0-9a-f]{6}$/i);
   }
@@ -763,7 +798,87 @@ const contextOf = (hall) => ({
   ];
   assert.deepEqual(orderCourses(sample).map((c) => `${c.period}|${c.filiere}|${c.annee}|${c.intitule}`), ["2024-2025|B|1|Alpha", "2025-2026|A|1|Mu", "2025-2026|A|2|Mu", "2025-2026|B|1|Zeta"]);
   assert.deepEqual(sample[0].intitule, "Zeta", "le tri ne modifie pas l'original");
-  ok("livres de la salle : un livre par cours sur le mur du fond (14 par meuble au plus), huit easter eggs repartis sur quatre meubles au moins, chacun sur sa propre etagere, tous dans leur emplacement reserve et dans le meuble, cours tries par promotion, filiere, annee, intitule");
+  ok("livres de la salle : un livre par cours sur le mur du fond (14 par meuble au plus), douze easter eggs repartis sur quatre meubles au moins, chacun sur sa propre etagere, tous dans leur emplacement reserve et dans le meuble, cours tries par promotion, filiere, annee, intitule");
+}
+
+{
+  const { eggView, dailyLine, dailyIndex, counterLines, DAILY_LINES, LIBRARY_EGGS: eggs } = await import("../src/museum/data/libraryEggs.ts");
+  const { readFound, saveFound, bumpOpens } = await import("../src/museum/data/eggProgress.ts");
+  const total = eggs.length;
+  assert.equal(total, 12);
+  assert.equal(total, EGG_COUNT);
+  for (const lang of ["fr", "en"]) assert.equal(new Set(eggs.map((e) => e.title[lang])).size, total, `titres ${lang} uniques`);
+  assert.deepEqual(eggs.map((e) => e.special).filter(Boolean), ["daily", "counter", "final"]);
+  assert.equal(eggs.at(-1).special, "final", "le livre noir est le dernier");
+  eggs.forEach((egg, i) => {
+    for (const lang of ["fr", "en"]) {
+      const lines = egg.text[lang] === "" ? [] : egg.text[lang].split("\n");
+      assert.ok(lines.length <= 4 && lines.every((l) => l.length <= 190), `egg ${i} ${lang} : lignes trop longues ou trop nombreuses`);
+      if (i < total - 1) assert.ok(egg.hint && egg.hint[lang].length >= 20 && egg.hint[lang].length <= 130, `indice ${lang} de l'egg ${i}`);
+    }
+    if (i === total - 1) assert.equal(egg.hint, undefined, "le dernier livre n'a pas d'indice");
+  });
+  assert.equal(DAILY_LINES.fr.length, DAILY_LINES.en.length);
+  assert.ok(DAILY_LINES.fr.length >= 14 && new Set(DAILY_LINES.fr).size === DAILY_LINES.fr.length && new Set(DAILY_LINES.en).size === DAILY_LINES.en.length);
+  const size = DAILY_LINES.fr.length;
+  const day = (offset) => new Date(2026, 5, 10 + offset, 12);
+  assert.equal(dailyIndex(day(0), size), dailyIndex(day(size), size), "la citation revient apres un cycle complet");
+  assert.notEqual(dailyLine(day(0), "fr"), dailyLine(day(1), "fr"), "la citation change chaque jour");
+  assert.equal(new Set(Array.from({ length: size }, (_, k) => dailyLine(day(k), "fr"))).size, size, "chaque citation sort une fois par cycle");
+  assert.equal(dailyLine(new Date(2026, 5, 10, 1), "fr"), dailyLine(new Date(2026, 5, 10, 23), "fr"), "meme citation toute la journee");
+  assert.ok(dailyIndex(new Date(1999, 0, 1), size) >= 0 && dailyIndex(new Date(1999, 0, 1), size) < size, "une date ancienne ne donne pas d'index negatif");
+  const seen = new Set();
+  for (const opens of [1, 2, 3, 4, 7, 10, 25]) for (const lang of ["fr", "en"]) {
+    const lines = counterLines(opens, lang);
+    assert.ok(lines.length >= 1 && lines.every((l) => l.length > 5));
+    if (lang === "fr") seen.add(lines.join("|").replace(/\d+/g, "N"));
+  }
+  assert.equal(seen.size, 6, "le compteur change de ton a chaque palier (1, 2, 3, 4-6, 7-9, 10 et plus)");
+  assert.ok(counterLines(25, "fr").join(" ").includes("25") && counterLines(25, "fr").join(" ").includes("cours"), "apres dix ouvertures il renvoie vers les vrais cours");
+  const finalIndex = total - 1;
+  const none = eggView(0, "fr", { found: new Set(), opens: 1, date: day(0) });
+  assert.equal(none.number, 1);
+  assert.equal(none.total, total);
+  assert.equal(none.found, 1);
+  assert.ok(none.unlocked && none.hint && none.lines.length >= 3);
+  assert.equal(eggView(0, "en", { found: new Set([0, 0, 3]), opens: 1, date: day(0) }).found, 2, "un livre deja trouve ne compte qu'une fois");
+  assert.equal(eggView(0, "fr", { found: new Set([-4, 99, 2]), opens: 1, date: day(0) }).found, 2, "les numeros hors plage sont ignores");
+  const almost = new Set(Array.from({ length: total - 2 }, (_, i) => i));
+  const locked = eggView(finalIndex, "fr", { found: almost, opens: 1, date: day(0) });
+  assert.ok(!locked.unlocked && locked.found === total - 2 && locked.hint === null, "le livre noir reste ferme");
+  assert.ok(locked.lines.join(" ").includes("1 livre mystère"), "il annonce combien il en reste");
+  const almostPlural = eggView(finalIndex, "en", { found: new Set([0, 1]), opens: 1, date: day(0) });
+  assert.ok(!almostPlural.unlocked && almostPlural.lines.join(" ").includes(`${total - 1 - 2} mystery books`));
+  const all = new Set(Array.from({ length: total - 1 }, (_, i) => i));
+  const open = eggView(finalIndex, "fr", { found: all, opens: 1, date: day(0) });
+  assert.ok(open.unlocked && open.found === total && open.lines.length >= 3 && open.lines.join(" ").includes(String(total)), "tous trouves : le livre noir s'ouvre");
+  assert.ok(!eggView(finalIndex, "fr", { found: new Set([...all, finalIndex].filter((v) => v !== 3)), opens: 1, date: day(0) }).unlocked, "il en manque un : toujours ferme");
+  const dailyView = eggView(5, "fr", { found: new Set(), opens: 1, date: day(2) });
+  assert.ok(dailyView.lines.includes(dailyLine(day(2), "fr")));
+  const mem = () => {
+    const store = new Map();
+    return { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, String(v)), store };
+  };
+  const storage = mem();
+  assert.equal(readFound(storage).size, 0);
+  saveFound(storage, new Set([7, 2, 11]));
+  assert.deepEqual([...readFound(storage)], [2, 7, 11], "progression sauvegardee et triee");
+  storage.setItem("ali-musee-secrets", "[1, 1.5, \"2\", -3, 99, null, 4]");
+  assert.deepEqual([...readFound(storage)].sort(), [1, 4], "seuls les entiers valides sont gardes");
+  storage.setItem("ali-musee-secrets", "{pas du json");
+  assert.equal(readFound(storage).size, 0, "stockage corrompu : on repart de zero sans erreur");
+  assert.equal(readFound(null).size, 0);
+  assert.equal(bumpOpens(storage, 6), 1);
+  assert.equal(bumpOpens(storage, 6), 2);
+  assert.equal(bumpOpens(storage, 3), 1, "un compteur par livre");
+  storage.setItem("ali-musee-ouvertures", "[1,2]");
+  assert.equal(bumpOpens(storage, 6), 1, "compteur corrompu : on repart de un");
+  assert.equal(bumpOpens(null, 6), 1);
+  const refusing = { getItem: () => { throw new Error("prive"); }, setItem: () => { throw new Error("plein"); } };
+  assert.equal(readFound(refusing).size, 0);
+  assert.doesNotThrow(() => saveFound(refusing, new Set([1])));
+  assert.equal(bumpOpens(refusing, 1), 1, "navigation privee : tout fonctionne sans memoire");
+  ok("livres mystères : douze titres uniques en deux langues, une chaine d'indices du premier au dernier, citation du jour qui change chaque jour et cycle sans repetition, compteur qui reagit a chaque palier et renvoie vers les cours, livre noir verrouille tant qu'il en manque (singulier et pluriel) et ouvert a douze sur douze, progression sauvegardee, stockage absent, corrompu ou refuse sans erreur");
 }
 
 {
