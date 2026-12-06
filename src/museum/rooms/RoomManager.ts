@@ -550,6 +550,13 @@ export class RoomManager {
     this.addLecterns(slot);
     void this.addDecor(slot);
     if (slot.info.hall && this.branchDoor && this.slots[0] === slot) this.openLeaf(this.branchDoor, false);
+    for (const id of slot.opened) this.releaseLeafCollider(room, id);
+  }
+
+  private releaseLeafCollider(room: Room, id: string): void {
+    const box = room.leafColliders[id];
+    const position = box ? this.colliders.indexOf(box) : -1;
+    if (position >= 0) this.colliders.splice(position, 1);
   }
 
   private addLecterns(slot: Slot): void {

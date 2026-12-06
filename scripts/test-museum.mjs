@@ -1073,6 +1073,7 @@ const contextOf = (hall) => ({
     return new Response("", { status: 404 });
   };
   const { RoomManager } = await load("src/museum/rooms/RoomManager.ts");
+  globalThis.__collisions = { resolveCollisionsSync: (await import("../src/museum/controls/collisions.ts")).resolveCollisions };
   const { shiftBranch: _unused } = await import("../src/museum/rooms/branchPlan.ts");
   const cat = await buildMuseumCatalog({ root: path.join(PROJECT, "fixtures"), base: "/b" });
   const hall = planHall(hallInput(cat.periods.length, { doors: cat.periods.map((p) => ({ id: "promo:" + p.id, label: p.label })) }));
@@ -1087,12 +1088,64 @@ const contextOf = (hall) => ({
   const plans = planRooms(period.artworks, period.sections, settings.visit.perRoom, supplyFor(period.id, allocateCatalogArt(cat.art, cat.periods, settings.visit.perRoom)), period.id);
   assert.ok(mgr.attach(plans, hall.openings.find((o) => o.wall === "nord").id));
   const t0 = performance.now() + 100_000;
-  const look = (x, z, tx, tz, at) => { cam.position.set(x, 1.6, z); cam.lookAt(tx, 1.6, tz); cam.updateMatrixWorld(true); mgr.updateView(cam, at); };
+  const doorViolations = [];
+  const doorPoint = (slot, opening) => {
+    const { west, east, north, south } = slot.info.bounds;
+    const cx = (west + east) / 2;
+    const cz = (north + south) / 2;
+    if (opening.wall === "nord") return [cx + opening.offset, north];
+    if (opening.wall === "sud") return [cx - opening.offset, south];
+    if (opening.wall === "est") return [east, cz + opening.offset];
+    return [west, cz - opening.offset];
+  };
+  const checkDoors = (label) => {
+    const { resolveCollisionsSync } = globalThis.__collisions;
+    mgr.slots.forEach((slot, si) => {
+      if (!slot.room) return;
+      for (const opening of slot.info.openings) {
+        if (opening.leaf && !slot.opened.has(opening.id)) continue;
+        if (opening.glass) continue;
+        if (si === 1 && opening.wall === "sud" && !mgr.slots[0].opened.has(mgr.branchDoor)) continue;
+        const [x, z] = doorPoint(slot, opening);
+        for (const d of [-0.6, 0, 0.6]) {
+          const along = opening.wall === "nord" || opening.wall === "sud" ? [x + d, z] : [x, z + d];
+          const pos = new THREE.Vector3(along[0], 1.6, along[1]);
+          resolveCollisionsSync(pos, settings.player.radius, mgr.colliders);
+          if (Math.hypot(pos.x - along[0], pos.z - along[1]) > 0.02) doorViolations.push(`${label} : salle ${si}, porte ${opening.id} (${opening.wall}) bloquee a d=${d}`);
+        }
+      }
+    });
+  };
+  const look = (x, z, tx, tz, at) => { cam.position.set(x, 1.6, z); cam.lookAt(tx, 1.6, tz); cam.updateMatrixWorld(true); mgr.updateView(cam, at); checkDoors(`vue (${x.toFixed(0)},${z.toFixed(0)}) t=${Math.round(at - t0)}`); };
   const first = () => mgr.slots[1];
   const hallSlot = () => mgr.slots[0];
 
   look(0, 3, hall.openings.find((o) => o.wall === "nord").offset, -12, t0);
   assert.ok(first().room && first().artworks, "la premiere salle, vue par la porte, est meublee");
+  {
+    const { resolveCollisions } = await import("../src/museum/controls/collisions.ts");
+    const door = hall.openings.find((o) => o.wall === "nord");
+    const northZ = hall.bounds.north;
+    const radius = settings.player.radius;
+    const walk = (x, fromZ, toZ) => {
+      const pos = new THREE.Vector3(x, 1.6, fromZ);
+      const dir = Math.sign(toZ - fromZ);
+      for (let step = 0; step < 400 && (toZ - pos.z) * dir > 0.02; step++) {
+        pos.z += dir * 0.04;
+        resolveCollisions(pos, radius, mgr.colliders);
+      }
+      return pos;
+    };
+    const stuck = [];
+    mgr.openLeaf(door.id, false);
+    for (const dx of [-0.8, -0.4, 0, 0.4, 0.8]) {
+      const goes = walk(door.offset + dx, northZ + 2.5, northZ - 4);
+      if (goes.z > northZ - 3.9) stuck.push(`aller dx=${dx} bloque en z=${goes.z.toFixed(2)} (mur nord a ${northZ.toFixed(2)})`);
+      const back = walk(door.offset + dx, northZ - 4, northZ + 2.5);
+      if (back.z < northZ + 2.4) stuck.push(`retour dx=${dx} bloque en z=${back.z.toFixed(2)}`);
+    }
+    assert.deepEqual(stuck, [], "on peut traverser la porte ouverte, dans les deux sens : " + stuck.join(" | "));
+  }
   assert.ok(hallSlot().artworks, "la salle courante est meublee");
   assert.ok(hallSlot().outsideScene === null, "le parvis n'est pas charge quand on ne le regarde pas (apres 8 s)");
 
@@ -1138,7 +1191,31 @@ const contextOf = (hall) => ({
   look(0, 3, 0, 20, t0 + 61_000);
   look(0, 3, 0, 20, t0 + 72_000);
   assert.ok(hallSlot().reading === null, "de retour dans le hall, elle est dechargee");
+  {
+    const door = hall.openings.find((o) => o.wall === "nord");
+    const northZ = hall.bounds.north;
+    const insideZ = northZ - 5;
+    mgr.setCurrent(1);
+    look(door.offset, insideZ, door.offset, insideZ - 12, t0 + 100_000);
+    look(door.offset, insideZ, door.offset, insideZ - 12, t0 + 109_000);
+    assert.ok(hallSlot().artworks === null, "dans la promotion, le hall non vu depuis plus de 5 s est demeuble");
+    look(door.offset, northZ - 1, door.offset, northZ + 12, t0 + 110_000);
+    mgr.setCurrent(0);
+    look(door.offset, northZ + 1.5, door.offset, northZ + 12, t0 + 111_000);
+    assert.ok(hallSlot().artworks, "le hall est remeuble quand on revient");
+    const walkBack = (x) => {
+      const pos = new THREE.Vector3(x, 1.6, northZ - 3);
+      const { resolveCollisionsSync } = globalThis.__collisions;
+      for (let step = 0; step < 400 && pos.z < northZ + 2; step++) {
+        pos.z += 0.04;
+        resolveCollisionsSync(pos, settings.player.radius, mgr.colliders);
+      }
+      return pos.z;
+    };
+    for (const dx of [-0.6, 0, 0.6]) assert.ok(walkBack(door.offset + dx) >= northZ + 1.9, `apres un sejour dans la promotion, la porte ouverte bloque le retour (dx=${dx})`);
+  }
   globalThis.fetch = realFetch;
+  assert.deepEqual(doorViolations, [], "une porte ouverte est toujours franchissable : " + doorViolations.slice(0, 6).join(" | "));
   ok("RoomManager : la salle de lecture ne se charge que vue par la porte du fond ou quand on est dans le couloir, collisions comprises ; la voisine vue est meublee, devient murs seuls 5 s apres avoir quitte la vue, se remeuble au regard ; le parvis ne se charge que regarde et se decharge 8 s apres ; le couloir de la bibliotheque reste (collisions) dans le hall ; mise a jour limitee a 4 par seconde");
 }
 
