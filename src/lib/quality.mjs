@@ -1,7 +1,7 @@
 export const TIERS = {
-  basse: { name: "basse", pixelRatio: 1, antialias: false, shadows: false, shadowSize: 0, anisotropy: 1, minFrameMs: 33, dust: false, spots: 4 },
-  moyenne: { name: "moyenne", pixelRatio: 1.5, antialias: true, shadows: true, shadowSize: 1024, anisotropy: 4, minFrameMs: 0, dust: true, spots: 8 },
-  haute: { name: "haute", pixelRatio: 2, antialias: true, shadows: true, shadowSize: 2048, anisotropy: 8, minFrameMs: 0, dust: true, spots: Infinity },
+  basse: { name: "basse", pixelRatio: 1, antialias: false, shadows: false, shadowSize: 0, anisotropy: 1, minFrameMs: 33, dust: false, spots: 4, decorMax: 4 },
+  moyenne: { name: "moyenne", pixelRatio: 1.5, antialias: true, shadows: true, shadowSize: 1024, anisotropy: 4, minFrameMs: 0, dust: true, spots: 8, decorMax: 7 },
+  haute: { name: "haute", pixelRatio: 2, antialias: true, shadows: true, shadowSize: 2048, anisotropy: 8, minFrameMs: 0, dust: true, spots: Infinity, decorMax: Infinity },
 };
 
 const ORDER = ["basse", "moyenne", "haute"];

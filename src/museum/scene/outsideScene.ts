@@ -4,6 +4,7 @@ import { GRASS_Y, PLAZA_Y, type BoxKind, type OutsidePlan } from '../rooms/outsi
 import { seededRandom } from '../utils/random';
 import { createTextureCanvas } from '../utils/textureCanvas';
 import { buildDecor } from './decor';
+import { naturalize, type Naturalized } from './naturalize';
 
 const ROAD_COLOR = 0x4a4a4c;
 const SLAB_SIZE = 3;
@@ -127,9 +128,12 @@ export function createOutsideScene(plan: OutsidePlan, assets: { modelsBase: stri
     own.add(mesh);
   }
 
+  let natural: Naturalized | null = null;
   buildDecor(plan.items, assets.modelsBase, assets.environment)
     .then((built) => {
-      if (!disposed) models.add(built.group);
+      if (disposed) return;
+      natural = naturalize(built.group);
+      models.add(built.group);
     })
     .catch((error: unknown) => {
       console.error('Parvis : un modèle n’a pas pu être chargé', error);
@@ -143,6 +147,7 @@ export function createOutsideScene(plan: OutsidePlan, assets: { modelsBase: stri
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const texture of textures) texture.dispose();
+      natural?.dispose();
     },
   };
 }

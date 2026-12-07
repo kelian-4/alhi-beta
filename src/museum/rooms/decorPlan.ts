@@ -484,3 +484,16 @@ export function onWall(model: string, wall: WallId, along: number, bounds: RoomB
   if (wall === 'ovest') return makeItem(model, bounds.west + depth, bounds.north + along * lengthZ, bounds.west + depth + 1, bounds.north + along * lengthZ);
   return makeItem(model, bounds.east - depth, bounds.north + along * lengthZ, bounds.east - depth - 1, bounds.north + along * lengthZ);
 }
+
+export function limitDecor(items: readonly DecorItem[], max: number): DecorItem[] {
+  if (items.length <= max) return [...items];
+  const rank = (item: DecorItem): number => (item.mount === 'floor' ? 0 : item.mount === 'ceiling' ? 1 : 2);
+  const keep = new Set(
+    items
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+      .slice(0, Math.max(0, max))
+      .map((entry) => entry.index),
+  );
+  return items.filter((_, index) => keep.has(index));
+}

@@ -93,6 +93,7 @@ const rooms = new RoomManager({
   libraryAssets: { wood: new URL('../assets/library/wood.webp', import.meta.url).href },
   libraryCourses: catalog.courses,
   libraryLowDetail: museum.tier.name === 'basse',
+  decorMax: museum.tier.decorMax,
   environment: reflections,
   onRoomChange: (room) => {
     minimap.setRoom(minimapRoom(room));

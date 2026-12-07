@@ -29,6 +29,19 @@ export function loadModel(url: string, environment?: THREE.Texture): Promise<THR
   return pending;
 }
 
+export function preloadModels(items: readonly DecorItem[], modelsBase: string, environment?: THREE.Texture): Promise<unknown> {
+  const urls = [...new Set(items.map((item) => `${modelsBase}/${DECOR[item.model].file}`))];
+  return Promise.all(urls.map((url) => loadModel(url, environment).catch(() => null)));
+}
+
+export function modelRequests(): string[] {
+  return [...templates.keys()];
+}
+
+export function resetModelCache(): void {
+  templates.clear();
+}
+
 function plinthGeometry(width: number, height: number): THREE.BoxGeometry {
   const key = `${width}x${height}`;
   let geometry = plinthGeometries.get(key);

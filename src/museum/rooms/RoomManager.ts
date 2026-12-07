@@ -9,7 +9,8 @@ import gsap from 'gsap';
 import { createLectern } from '../artworks/createLectern';
 import { OUTSIDE } from '../data/outside';
 import { DEFAULT_STYLE, roomStyle } from '../data/roomStyle';
-import { buildDecor } from '../scene/decor';
+import { DECOR } from '../data/decor';
+import { buildDecor, preloadModels } from '../scene/decor';
 import { createOutside } from '../scene/outside';
 import { createOutsideScene, type OutsideScene } from '../scene/outsideScene';
 import type { LibraryCourse } from '../data/catalog';
@@ -20,7 +21,7 @@ import { roomBox, seenBy, viewFrustum } from './viewCulling';
 import { planOutside } from './outsidePlan';
 import { createRoom, type Opening, type Room, type RoomConfig } from '../scene/Room';
 import { shiftBranch } from './branchPlan';
-import { artSpansOf, createDecorMemory, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
+import { artSpansOf, createDecorMemory, limitDecor, planRoomDecor, type DecorItem, type DecorMemory, type Rect } from './decorPlan';
 import type { PlacedLectern } from './hallPlan';
 import { planFloor, type PlacedRoom } from './floorPlan';
 import type { LayoutOptions } from './layout';
@@ -56,6 +57,7 @@ export interface RoomManagerOptions {
   modelsBase: string;
   outsideUrl: string;
   libraryAssets?: { wood?: string };
+  decorMax?: number;
   libraryCourses?: readonly LibraryCourse[];
   libraryLowDetail?: boolean;
   environment?: THREE.Texture;
@@ -188,6 +190,7 @@ export class RoomManager {
     const slots = plans.map((plan, position) => this.makeSlot(this.slots.length + position, plan, shifted[position], memory));
     this.slots.push(...slots);
     this.branchDoor = doorId;
+    for (const slot of slots.slice(0, 2)) this.warmDecor(slot);
     this.arrange(this.currentIndex);
     this.refreshImages(this.currentIndex, performance.now());
     return true;
@@ -577,12 +580,47 @@ export class RoomManager {
   private async addDecor(slot: Slot): Promise<void> {
     if (slot.info.decor.length === 0) return;
     const generation = slot.generation;
-    const built = await buildDecor(slot.info.decor, this.options.modelsBase, this.options.environment);
+    const built = await buildDecor(this.visibleDecor(slot), this.options.modelsBase, this.options.environment);
+    if (slot.generation !== generation || !slot.room || !slot.artworks) return;
+    await this.warmGpu(built.group);
     if (slot.generation !== generation || !slot.room || !slot.artworks) return;
     slot.room.group.add(built.group);
     slot.decor = built.group;
     slot.decorColliders = built.colliders;
     this.colliders.push(...built.colliders);
+  }
+
+  private visibleDecor(slot: Slot): DecorItem[] {
+    return limitDecor(slot.info.decor, this.options.decorMax ?? Infinity);
+  }
+
+  readonly warmedModels: string[] = [];
+
+  private warmDecor(slot: Slot): void {
+    const items = this.visibleDecor(slot);
+    if (items.length === 0) return;
+    for (const item of items) {
+      const url = `${this.options.modelsBase}/${DECOR[item.model].file}`;
+      if (!this.warmedModels.includes(url)) this.warmedModels.push(url);
+    }
+    void preloadModels(items, this.options.modelsBase, this.options.environment);
+  }
+
+  private async warmGpu(group: THREE.Object3D): Promise<void> {
+    const { renderer, camera, scene } = this.options;
+    const textures = new Set<THREE.Texture>();
+    group.traverse((object) => {
+      const materials = [(object as THREE.Mesh).material ?? []].flat();
+      for (const material of materials) {
+        for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
+      }
+    });
+    await Promise.all([...textures].map((texture) => new Promise<void>((resolve) => this.uploadQueue.push(() => (renderer.initTexture(texture), resolve())))));
+    try {
+      await renderer.compileAsync(group, camera, scene);
+    } catch {
+      return;
+    }
   }
 
   private unfurnish(slot: Slot): void {

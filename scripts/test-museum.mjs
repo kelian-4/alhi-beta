@@ -20,7 +20,7 @@ import { COURSES_PER_CASE, COURSE_ROW, EGG_COUNT, LIBRARY_DOOR_HALF, LIBRARY_DOO
 import { LIBRARY_EGGS } from "../src/museum/data/libraryEggs.ts";
 import { CASE, planCaseRows, rowGeometry } from "../src/lib/shelf-books.mjs";
 import { GRASS_Y, GROUND_RADIUS, LANDING_DEPTH, NEAR_FIELD, PLAZA_Y, SCHOOL_NAME, STEP_COUNT, STEP_DEPTH, STEP_RISE, itemRects, planOutside } from "../src/museum/rooms/outsidePlan.ts";
-import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
+import { PROMOTION_CAP, STATUE_CAP, TEMPLATES, artShadows, artSpansOf, createDecorMemory, doorPoint, pathways, doorClearances, overlaps, planDecor, planRoomDecor, limitDecor, planRoomDecorDetailed, rectOf, visitorZone } from "../src/museum/rooms/decorPlan.ts";
 import { FLOOR_TONES, TRIM_COLORS, roomStyle, tintWall } from "../src/museum/data/roomStyle.ts";
 import { planRooms } from "../src/museum/rooms/roomPlans.ts";
 import { allocateArt, allocateCatalogArt, supplyFor } from "../src/museum/rooms/artAllocator.ts";
@@ -883,6 +883,82 @@ const contextOf = (hall) => ({
 
 {
   const THREE = await import("three");
+  const { naturalize } = await load("src/museum/scene/naturalize.ts");
+  const named = (name, color = 0xff66cc) => Object.assign(new THREE.MeshStandardMaterial({ color }), { name });
+  const sources = { leaves: named("TreeLeaves"), wood: named("TreeWood"), outline: named("BlackOutline", 0), water: named("Water"), stone: named("Path01"), other: named("Lamp_Stand_01") };
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const root = new THREE.Group();
+  const add = (material, x, z) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, 0, z);
+    root.add(mesh);
+    return mesh;
+  };
+  const treeA = add([sources.leaves, sources.wood, sources.outline], 0, 0);
+  const treeB = add(sources.leaves, 0, 0);
+  const treeC = add(sources.leaves, 1, 0);
+  const water = add(sources.water, 5, 5);
+  const stone = add(sources.stone, 6, 6);
+  const lamp = add(sources.other, 7, 7);
+  const natural = naturalize(root);
+  const [leaves, wood, outline] = treeA.material;
+  assert.ok(leaves.isMeshStandardMaterial && leaves !== sources.leaves && leaves.map && leaves.color.g > leaves.color.r && leaves.color.g > leaves.color.b, "le feuillage devient vert, avec une texture");
+  assert.ok(wood.isMeshStandardMaterial && wood.map && wood !== sources.wood, "le tronc a une ecorce");
+  assert.equal(outline.visible, false, "le contour noir de dessin anime disparait");
+  assert.equal(treeA.material.length, 3, "un mesh a plusieurs materiaux garde ses groupes");
+  assert.equal(treeB.material, leaves, "deux arbres au meme endroit partagent leur materiau");
+  assert.notEqual(treeC.material.color.getHex(), leaves.color.getHex(), "les arbres ne sont pas tous du meme vert");
+  assert.ok(water.material.transparent && water.material.opacity < 1 && water.material.color.b > water.material.color.r, "eau bleutee et transparente");
+  assert.ok(stone.material.color.r > 0.4 && Math.abs(stone.material.color.r - stone.material.color.b) < 0.15 && !stone.material.map, "pierre neutre, sans motif colore");
+  assert.equal(lamp.material, sources.other, "un materiau inconnu est laisse tel quel");
+  for (const source of [sources.leaves, sources.wood, sources.outline, sources.water, sources.stone]) assert.equal(source.color.getHex() === 0xff66cc || source.name === "BlackOutline", true, "les materiaux d'origine, partages par les modeles, ne sont pas modifies");
+  let disposedMaterials = 0;
+  let disposedTextures = 0;
+  const created = new Set([leaves, wood, outline, water.material, stone.material, treeC.material]);
+  for (const m of created) m.addEventListener("dispose", () => disposedMaterials++);
+  for (const tex of [leaves.map, wood.map]) tex.addEventListener("dispose", () => disposedTextures++);
+  let originalsDisposed = 0;
+  for (const m of Object.values(sources)) m.addEventListener("dispose", () => originalsDisposed++);
+  natural.dispose();
+  assert.equal(disposedMaterials, created.size, "tous les materiaux crees sont liberes");
+  assert.equal(disposedTextures, 2, "les deux textures sont liberees");
+  assert.equal(originalsDisposed, 0, "les materiaux d'origine ne sont pas liberes");
+  const again = naturalize(new THREE.Group());
+  assert.doesNotThrow(() => again.dispose(), "une scene vide ne pose pas de probleme");
+  ok("parvis naturel : feuillage vert varie avec texture, ecorce, contours noirs supprimes, eau bleutee transparente, pierre neutre, materiaux inconnus et originaux intacts, ressources creees toutes liberees");
+}
+
+{
+  const hall = planHall(hallInput(2));
+  const context = { bounds: { west: -5, east: 5, north: -10, south: 0 }, openings: [{ id: "s", wall: "sud", offset: 0 }], artWalls: ["nord"], barrierDistance: settings.barriers.distance, doorWidth, wallHeight: settings.rooms.height, artSpans: [{ wall: "nord", from: -3, to: 3 }] };
+  let found = null;
+  for (let seed = 0; seed < 200 && !found; seed++) {
+    const items = planRoomDecorDetailed(context, { seed, wallHeight: settings.rooms.height }).items;
+    if (items.some((i) => i.mount === "ceiling") && items.some((i) => i.mount === "wall") && items.filter((i) => i.mount === "floor").length >= 3) found = items;
+  }
+  assert.ok(found, "un decor avec sol, mur et plafond existe pour le test");
+  const floor = found.filter((i) => i.mount === "floor");
+  assert.deepEqual(limitDecor(found, Infinity), found);
+  assert.notEqual(limitDecor(found, Infinity), found, "une copie, pas l'original");
+  assert.deepEqual(limitDecor(found, 0), []);
+  const two = limitDecor(found, 2);
+  assert.equal(two.length, 2);
+  assert.ok(two.every((i) => i.mount === "floor"), "le sol passe avant le plafond et le mur");
+  assert.deepEqual(two, floor.slice(0, 2), "ordre d'origine conserve");
+  const withCeiling = limitDecor(found, floor.length + 1);
+  assert.equal(withCeiling.filter((i) => i.mount === "ceiling").length, 1, "puis le plafond avant le mur");
+  assert.equal(withCeiling.filter((i) => i.mount === "wall").length, 0);
+  assert.deepEqual(withCeiling, found.filter((i) => withCeiling.includes(i)), "ordre d'origine conserve");
+  assert.deepEqual(limitDecor(found, 4), limitDecor(found, 4));
+  assert.equal(found.length, JSON.parse(JSON.stringify(found)).length, "l'original n'est pas modifie");
+  const tiers = (await import("../src/lib/quality.mjs")).TIERS;
+  assert.ok(tiers.basse.decorMax < tiers.moyenne.decorMax && tiers.moyenne.decorMax < tiers.haute.decorMax && tiers.haute.decorMax === Infinity && tiers.basse.decorMax >= 3);
+  assert.ok(hall.decor.length > tiers.basse.decorMax, "le hall depasse la limite du niveau bas");
+  ok("decor allege : la limite garde le sol d'abord, puis le plafond, puis le mur, dans l'ordre d'origine, sans modifier le plan ; niveaux bas 4, moyen 7, haut sans limite");
+}
+
+{
+  const THREE = await import("three");
   const { createLibraryScene } = await load("src/museum/scene/libraryScene.ts");
   const { TILE_SIZE } = await import("../src/museum/rooms/libraryPlan.ts");
   const thickness = settings.rooms.wallThickness;
@@ -1237,6 +1313,15 @@ const contextOf = (hall) => ({
 
   look(0, 3, hall.openings.find((o) => o.wall === "nord").offset, -12, t0);
   assert.ok(first().room && first().artworks, "la premiere salle, vue par la porte, est meublee");
+  {
+    const expected = new Set();
+    for (const slot of mgr.slots.slice(1, 3)) for (const item of slot.info.decor) expected.add(`http://x/m/${DECOR[item.model].file}`);
+    assert.ok(expected.size >= 3, "les deux premieres salles ont du decor a precharger");
+    assert.deepEqual([...mgr.warmedModels].sort(), [...expected].sort(), "des l'ouverture de la porte, le decor des deux premieres salles est precharge, pas plus");
+    const far = new Set();
+    for (const slot of mgr.slots.slice(3)) for (const item of slot.info.decor) far.add(`http://x/m/${DECOR[item.model].file}`);
+    assert.ok(![...far].some((url) => !expected.has(url) && mgr.warmedModels.includes(url)), "les salles plus lointaines ne sont pas prechargees");
+  }
   {
     const { resolveCollisions } = await import("../src/museum/controls/collisions.ts");
     const door = hall.openings.find((o) => o.wall === "nord");

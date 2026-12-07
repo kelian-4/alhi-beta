@@ -8,6 +8,7 @@ export interface Tier {
   minFrameMs: number;
   dust: boolean;
   spots: number;
+  decorMax: number;
 }
 
 export const TIERS: Record<'basse' | 'moyenne' | 'haute', Tier>;
