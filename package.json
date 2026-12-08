@@ -18,7 +18,8 @@
     "test:donnees": "node scripts/test-donnees-incompletes.mjs",
     "test:site": "node scripts/test-site.mjs",
     "test:bibliotheque": "node scripts/test-bibliotheque.mjs",
-    "test:museum": "node scripts/test-museum.mjs"
+    "test:museum": "node scripts/test-museum.mjs",
+    "test:assets": "node scripts/test-assets.mjs"
   },
   "repository": {
     "type": "git",

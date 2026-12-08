@@ -1,0 +1,195 @@
+import crypto from "node:crypto";
+import path from "node:path";
+
+export const ALLOWED_HOSTS = ["api.polyhaven.com", "dl.polyhaven.org", "polyhaven.com", "kenney.nl", "raw.githubusercontent.com", "github.com", "objects.githubusercontent.com"];
+export const ALLOWED_LICENSES = { "CC0-1.0": "Creative Commons Zero 1.0 (domaine public)", "CC-BY-4.0": "Creative Commons Attribution 4.0 International" };
+export const ALLOWED_DESTINATIONS = ["public/textures", "public/models/realiste", "public/models/personnes"];
+export const GROUPS = ["textures", "modeles", "personnes"];
+export const SOURCES = ["polyhaven-texture", "polyhaven-model", "kenney", "url"];
+
+export function sha256(buffer) {
+  return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+export function assertHttps(url, hosts = ALLOWED_HOSTS) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`adresse invalide : ${String(url).slice(0, 80)}`);
+  }
+  if (parsed.protocol !== "https:") throw new Error(`adresse non securisee refusee : ${parsed.protocol}//${parsed.host}`);
+  if (parsed.username || parsed.password) throw new Error("adresse avec identifiants refusee");
+  if (!hosts.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))) throw new Error(`site non autorise : ${parsed.hostname}`);
+  return parsed;
+}
+
+export function safeJoin(root, ...parts) {
+  const base = path.resolve(root);
+  for (const part of parts) {
+    if (typeof part !== "string" || part === "" || part.includes("\0") || path.isAbsolute(part) || /^[a-zA-Z]:/.test(part)) throw new Error(`chemin refuse : ${String(part).slice(0, 60)}`);
+  }
+  const target = path.resolve(base, ...parts.map((part) => part.replace(/\\/g, "/")));
+  if (target !== base && !target.startsWith(base + path.sep)) throw new Error(`chemin hors du dossier : ${parts.join("/")}`);
+  return target;
+}
+
+export function assertZipEntries(names, root) {
+  if (names.length === 0) throw new Error("archive vide");
+  if (names.length > 400) throw new Error(`archive trop grande : ${names.length} fichiers`);
+  for (const name of names) safeJoin(root, name);
+  return names;
+}
+
+export function validateManifest(manifest) {
+  const problems = [];
+  const ids = new Set();
+  if (!manifest || manifest.version !== 1) problems.push("version du manifeste inconnue");
+  const budgets = manifest?.budgets ?? {};
+  for (const key of ["texturePx", "modelKb", "personKb", "totalMb"]) if (!Number.isFinite(budgets[key]) || budgets[key] <= 0) problems.push(`budget manquant : ${key}`);
+  for (const group of GROUPS) {
+    const list = manifest?.groups?.[group];
+    if (!Array.isArray(list)) {
+      problems.push(`groupe manquant : ${group}`);
+      continue;
+    }
+    for (const entry of list) {
+      const label = `${group}/${entry?.id ?? "?"}`;
+      if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(entry?.id ?? "")) problems.push(`${label} : identifiant invalide`);
+      if (ids.has(`${group}/${entry?.id}`)) problems.push(`${label} : identifiant en double`);
+      ids.add(`${group}/${entry?.id}`);
+      if (!SOURCES.includes(entry?.source)) problems.push(`${label} : source inconnue`);
+      if (!ALLOWED_DESTINATIONS.some((dest) => entry?.destination === dest)) problems.push(`${label} : destination non autorisee`);
+      if (entry?.source === "polyhaven-texture" || entry?.source === "polyhaven-model") {
+        if (!Array.isArray(entry.search) || entry.search.length === 0 || entry.search.some((term) => typeof term !== "string" || term.length < 3)) problems.push(`${label} : termes de recherche manquants`);
+        if (entry.license !== "CC0-1.0") problems.push(`${label} : Poly Haven doit etre CC0-1.0`);
+      }
+      if (entry?.source === "kenney") {
+        if (entry.license !== "CC0-1.0") problems.push(`${label} : Kenney doit etre CC0-1.0`);
+        try {
+          assertHttps(entry.page, ["kenney.nl"]);
+        } catch (error) {
+          problems.push(`${label} : ${error.message}`);
+        }
+      }
+      if (!ALLOWED_LICENSES[entry?.license]) problems.push(`${label} : licence non autorisee`);
+    }
+  }
+  return problems;
+}
+
+export function rankPolyHaven(list, { search, exclude = [], limit = 1 }) {
+  const terms = search.map((term) => term.toLowerCase());
+  const banned = exclude.map((term) => term.toLowerCase());
+  return Object.entries(list ?? {})
+    .map(([id, info]) => ({ id, info, haystack: [id, info?.name ?? "", ...(info?.tags ?? []), ...(info?.categories ?? [])].join(" ").toLowerCase() }))
+    .filter(({ haystack }) => terms.every((term) => haystack.includes(term)) && !banned.some((term) => haystack.includes(term)))
+    .sort((a, b) => (b.info?.download_count ?? 0) - (a.info?.download_count ?? 0) || a.id.localeCompare(b.id))
+    .slice(0, limit)
+    .map(({ id, info }) => ({ id, name: info?.name ?? id, authors: Object.keys(info?.authors ?? {}), downloads: info?.download_count ?? 0 }));
+}
+
+export function pickModelFiles(files, resolution) {
+  const entry = files?.gltf?.[resolution]?.gltf;
+  if (!entry?.url) return null;
+  const includes = Object.entries(entry.include ?? {}).map(([relative, file]) => ({ relative, url: file.url, size: file.size ?? 0 }));
+  return { url: entry.url, size: entry.size ?? 0, includes };
+}
+
+export function pickTextureFiles(files, resolution) {
+  const map = (key) => {
+    const variant = files?.[key]?.[resolution];
+    const file = variant?.jpg ?? variant?.png;
+    return file?.url ? { url: file.url, size: file.size ?? 0 } : null;
+  };
+  const color = map("Diffuse");
+  if (!color) return null;
+  return { color, normal: map("nor_gl"), roughness: map("Rough") };
+}
+
+export function findZipLinks(html, base) {
+  const links = [];
+  for (const match of html.matchAll(/href=["']([^"']+\.zip)["']/gi)) {
+    try {
+      links.push(new URL(match[1], base).href);
+    } catch {
+      continue;
+    }
+  }
+  return [...new Set(links)];
+}
+
+export function pageSaysCc0(html) {
+  return /CC0|Creative Commons Zero|Creative Commons CC0/i.test(html);
+}
+
+export function glbInfo(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 28) throw new Error("fichier trop court pour un GLB");
+  if (buffer.toString("ascii", 0, 4) !== "glTF") throw new Error("ce n'est pas un fichier GLB");
+  const version = buffer.readUInt32LE(4);
+  if (version !== 2) throw new Error(`version glTF ${version} non geree`);
+  if (buffer.readUInt32LE(8) > buffer.length) throw new Error("GLB tronque");
+  const jsonLength = buffer.readUInt32LE(12);
+  if (buffer.toString("ascii", 16, 20) !== "JSON" || 20 + jsonLength > buffer.length) throw new Error("bloc JSON du GLB invalide");
+  let json;
+  try {
+    json = JSON.parse(buffer.toString("utf8", 20, 20 + jsonLength));
+  } catch {
+    throw new Error("JSON du GLB illisible");
+  }
+  return {
+    bytes: buffer.length,
+    meshes: (json.meshes ?? []).length,
+    nodes: (json.nodes ?? []).length,
+    skins: (json.skins ?? []).length,
+    animations: (json.animations ?? []).length,
+    images: (json.images ?? []).length,
+    extensionsRequired: json.extensionsRequired ?? [],
+  };
+}
+
+export function checkModel(info, { maxKb, needSkin = false, needAnimation = false }) {
+  const problems = [];
+  if (info.meshes === 0) problems.push("aucun maillage");
+  if (info.bytes > maxKb * 1024) problems.push(`trop lourd : ${Math.round(info.bytes / 1024)} Ko pour ${maxKb} Ko au maximum`);
+  if (needSkin && info.skins === 0) problems.push("pas de squelette");
+  if (needAnimation && info.animations === 0) problems.push("pas d'animation");
+  const risky = info.extensionsRequired.filter((name) => !["KHR_materials_pbrSpecularGlossiness", "KHR_texture_transform", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_transmission", "KHR_materials_volume", "EXT_texture_webp"].includes(name));
+  if (risky.length > 0) problems.push(`extensions non gerees : ${risky.join(", ")}`);
+  return problems;
+}
+
+export function licenseText(items) {
+  const lines = ["Ressources libres telechargees automatiquement par scripts/fetch-assets.mjs.", ""];
+  for (const item of items) {
+    lines.push(`${item.title}`);
+    lines.push(`  Auteur : ${item.authors.length > 0 ? item.authors.join(", ") : "voir la page source"}`);
+    lines.push(`  Source : ${item.source}`);
+    lines.push(`  Licence : ${ALLOWED_LICENSES[item.license]} (${item.license})`);
+    if (item.license === "CC-BY-4.0") lines.push("  Attribution obligatoire : conserver ce credit et indiquer les modifications.");
+    lines.push(`  Modifications : ${item.changes}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+export function mergeLock(lock, id, entry) {
+  return { ...lock, [id]: entry };
+}
+
+export function budgetState(totalBytes, budgetMb) {
+  return { used: Math.round((totalBytes / 1024 / 1024) * 10) / 10, over: totalBytes > budgetMb * 1024 * 1024 };
+}
+
+export function reportLine(result) {
+  const mark = result.status === "ok" ? "OK" : result.status === "ignore" ? "IGNORE" : "ECHEC";
+  return `${mark} | ${result.group}/${result.id} | ${result.detail}`;
+}

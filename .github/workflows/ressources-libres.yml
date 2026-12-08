@@ -1,0 +1,95 @@
+name: Ressources libres
+
+on:
+  workflow_dispatch:
+    inputs:
+      groupe:
+        description: Ressources a telecharger
+        type: choice
+        default: tous
+        options:
+          - tous
+          - textures
+          - modeles
+          - personnes
+      ecrire:
+        description: Enregistrer les fichiers dans le depot (sinon essai sans ecriture)
+        type: boolean
+        default: true
+      url_personnage:
+        description: Adresse directe d'un personnage 3D (GLB ou ZIP), facultatif
+        type: string
+        default: ""
+      licence_personnage:
+        description: Licence du personnage fourni
+        type: choice
+        default: CC0-1.0
+        options:
+          - CC0-1.0
+          - CC-BY-4.0
+      auteur_personnage:
+        description: Auteur du personnage fourni
+        type: string
+        default: ""
+      source_personnage:
+        description: Page web du personnage fourni (preuve de la licence)
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ressources-libres
+  cancel-in-progress: false
+
+jobs:
+  telecharger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dependances
+        run: npm ci
+
+      - name: Installer les outils d'optimisation 3D
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund @gltf-transform/core@4.5.1 @gltf-transform/extensions@4.5.1 @gltf-transform/functions@4.5.1
+
+      - name: Telecharger et optimiser
+        id: telechargement
+        continue-on-error: true
+        env:
+          GROUPE: ${{ inputs.groupe }}
+          URL_PERSONNAGE: ${{ inputs.url_personnage }}
+          LICENCE_PERSONNAGE: ${{ inputs.licence_personnage }}
+          AUTEUR_PERSONNAGE: ${{ inputs.auteur_personnage }}
+          SOURCE_PERSONNAGE: ${{ inputs.source_personnage }}
+        run: node scripts/fetch-assets.mjs
+
+      - name: Enregistrer dans le depot
+        if: ${{ always() && inputs.ecrire }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for chemin in public/textures public/models/realiste public/models/personnes assets/assets.lock.json assets/rapport-telechargement.md; do
+            if [ -e "$chemin" ]; then git add --all -- "$chemin"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "Rien a enregistrer"
+          else
+            git commit -m "Ressources libres telechargees automatiquement (execution ${GITHUB_RUN_ID})"
+            git pull --rebase
+            git push
+          fi
+
+      - name: Signaler les echecs
+        if: ${{ steps.telechargement.outcome == 'failure' }}
+        run: |
+          echo "Certaines ressources n'ont pas pu etre recuperees : voir assets/rapport-telechargement.md"
+          exit 1
