@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { demandeFromEnv, outputLines, parseDemande } from "./lib/demande.mjs";
 import {
   ALLOWED_DESTINATIONS,
   ALLOWED_HOSTS,
@@ -205,28 +206,80 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
 }
 
 {
+  const valid = { groupe: "modeles", ecrire: true, url_personnage: "https://exemple.org/p.glb", licence_personnage: "CC-BY-4.0", auteur_personnage: "Jane Doe", source_personnage: "https://exemple.org/p", numero: 3 };
+  assert.deepEqual(parseDemande(valid), { groupe: "modeles", ecrire: true, url_personnage: "https://exemple.org/p.glb", licence_personnage: "CC-BY-4.0", auteur_personnage: "Jane Doe", source_personnage: "https://exemple.org/p" });
+  assert.deepEqual(parseDemande({}), { groupe: "tous", ecrire: false, url_personnage: "", licence_personnage: "CC0-1.0", auteur_personnage: "", source_personnage: "" }, "valeurs par defaut : essai sans ecriture");
+  assert.equal(parseDemande({ auteur_personnage: "  Jane  " }).auteur_personnage, "Jane");
+  const bad = [
+    [null, "objet"], [[], "objet"], ["texte", "objet"],
+    [{ groupe: "tout" }, "groupe inconnu"], [{ groupe: ["tous"] }, "groupe inconnu"],
+    [{ ecrire: "true" }, "vrai ou faux"], [{ ecrire: 1 }, "vrai ou faux"],
+    [{ licence_personnage: "MIT" }, "licence"], [{ licence_personnage: 5 }, "texte"],
+    [{ auteur_personnage: "A\nB" }, "saut de ligne"], [{ url_personnage: "https://x.example/\r\nevil=1" }, "saut de ligne"], [{ source_personnage: "a\0b" }, "saut de ligne"],
+    [{ auteur_personnage: "x".repeat(121) }, "trop long"], [{ url_personnage: "x".repeat(501) }, "trop long"],
+    [{ numero: 1.5 }, "entier"], [{ numero: "1" }, "entier"], [{ pirate: 1 }, "champ inconnu"],
+  ];
+  for (const [input, expected] of bad) assert.throws(() => parseDemande(input), new RegExp(expected), JSON.stringify(input));
+  const lines = outputLines(parseDemande(valid));
+  assert.equal(lines.length, 6);
+  assert.ok(lines.every((line) => !/[\r\n]/.test(line) && /^[a-z_]+=/.test(line)), "une ligne par champ, sans saut de ligne");
+  assert.deepEqual(demandeFromEnv({ INPUT_GROUPE: "textures", INPUT_ECRIRE: "true" }), { ...parseDemande({}), groupe: "textures", ecrire: true });
+  assert.deepEqual(demandeFromEnv({}), parseDemande({}), "dispatch sans entree : valeurs par defaut");
+  assert.equal(demandeFromEnv({ INPUT_ECRIRE: "false" }).ecrire, false);
+  assert.throws(() => demandeFromEnv({ INPUT_ECRIRE: "peut-etre" }), /vrai ou faux/);
+  assert.throws(() => demandeFromEnv({ INPUT_GROUPE: "x" }), /groupe inconnu/);
+  const stored = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "demande.json"), "utf8"));
+  assert.doesNotThrow(() => parseDemande(stored), "le fichier de demande du depot est valide");
+  assert.equal(stored.ecrire, false, "le depot est livre avec un essai sans ecriture");
+  const read = (env, content) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ali-demande-"));
+    fs.mkdirSync(path.join(root, "assets"));
+    if (content !== undefined) fs.writeFileSync(path.join(root, "assets", "demande.json"), content);
+    const result = spawnSync(process.execPath, [path.join(PROJECT, "scripts", "lire-demande.mjs")], { env: { PATH: process.env.PATH, RACINE: root, ...env }, encoding: "utf8" });
+    fs.rmSync(root, { recursive: true, force: true });
+    return result;
+  };
+  const pushed = read({ EVENEMENT: "push" }, JSON.stringify({ groupe: "personnes", ecrire: true }));
+  assert.equal(pushed.status, 0, pushed.stderr);
+  assert.ok(pushed.stdout.includes("groupe=personnes\n") && pushed.stdout.includes("ecrire=true\n"));
+  const dispatched = read({ EVENEMENT: "workflow_dispatch", INPUT_GROUPE: "textures", INPUT_ECRIRE: "true" }, "pas du json");
+  assert.equal(dispatched.status, 0, "un lancement manuel ne lit pas le fichier");
+  assert.ok(dispatched.stdout.includes("groupe=textures"));
+  for (const content of ["pas du json", "{\"groupe\":\"x\"}", "[]", undefined]) {
+    const result = read({ EVENEMENT: "push" }, content);
+    assert.equal(result.status, 2, String(content));
+    assert.ok(result.stderr.includes("Demande invalide") && result.stdout === "", "rien n'est transmis au workflow quand la demande est invalide");
+  }
+  ok("demande : valeurs par defaut sures (essai sans ecriture), groupe, licence, booleen, champs inconnus, sauts de ligne et longueurs controles, sortie sans injection possible, lancement manuel et par fichier, fichier du depot valide, demande invalide : rien n'est transmis");
+}
+
+{
   const yaml = fs.readFileSync(path.join(PROJECT, ".github", "workflows", "ressources-libres.yml"), "utf8");
-  const runs = [...yaml.matchAll(/run: \|?\n?([\s\S]*?)(?=\n\s{6}- |\n\s{8}\w+:|$)/g)].map((m) => m[1]);
-  assert.ok(!/\$\{\{\s*inputs\./.test(runs.join("\n")), "aucune entree utilisateur injectee dans un script shell");
-  assert.ok(!/\$\{\{\s*github\.(event|head_ref)/.test(runs.join("\n")));
+  const blocks = [...yaml.matchAll(/ run: (\|\n)?([\s\S]*?)(?=\n {6}- |\n {8}\w+:|$)/g)].map((m) => m[2]);
+  assert.ok(blocks.length >= 5, "les etapes de commande sont reperees");
+  assert.ok(blocks.every((block) => !block.includes("${{")), "aucune expression GitHub dans un script shell : tout passe par l'environnement");
   for (const line of yaml.split("\n").filter((l) => /uses:/.test(l))) assert.match(line, /@[0-9a-f]{40}$/, `action non epinglee : ${line.trim()}`);
   assert.match(yaml, /permissions:\n\s+contents: write/);
-  assert.ok(!/pull_request|push:|schedule:/.test(yaml), "declenchement manuel uniquement");
+  assert.ok(!/pull_request|schedule:/.test(yaml), "ni demande de fusion ni planification");
   assert.match(yaml, /workflow_dispatch:/);
+  assert.match(yaml, /push:\n\s+branches:\n\s+- book-musee\n\s+paths:\n\s+- assets\/demande\.json\n\s+workflow_dispatch:/, "le seul declenchement automatique est la modification du fichier de demande sur book-musee");
   assert.match(yaml, /timeout-minutes: \d+/);
   assert.match(yaml, /concurrency:/);
   assert.ok(!/(^|\s)#/.test(yaml.replace(/\$\{\{[^}]*\}\}/g, "")), "aucun commentaire dans le workflow");
   assert.ok(/@gltf-transform\/core@\d+\.\d+\.\d+ /.test(yaml) && !/@latest|@\^|@~/.test(yaml), "versions des outils epinglees exactement");
   assert.ok(/--ignore-scripts/.test(yaml.split("\n").find((l) => l.includes("gltf-transform"))), "installation sans scripts d'installation");
-  for (const key of ["URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE", "GROUPE"]) assert.match(yaml, new RegExp(`${key}: \\$\\{\\{ inputs\\.`), `${key} passe par l'environnement`);
-  assert.match(yaml, /if: \$\{\{ always\(\) && inputs\.ecrire \}\}/, "l'enregistrement se fait meme si une ressource echoue, sauf essai a blanc");
+  for (const key of ["URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE", "GROUPE"]) assert.match(yaml, new RegExp(`${key}: \\$\\{\\{ steps\\.demande\\.outputs\\.`), `${key} vient de la demande validee`);
+  for (const key of ["GROUPE", "ECRIRE", "URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE"]) assert.match(yaml, new RegExp(`INPUT_${key}: \\$\\{\\{ inputs\\.`));
+  assert.ok(!/ (GROUPE|URL_PERSONNAGE|LICENCE_PERSONNAGE|AUTEUR_PERSONNAGE|SOURCE_PERSONNAGE): \$\{\{ inputs\./.test(yaml), "le script de telechargement ne lit jamais directement les entrees brutes");
+  assert.match(yaml, /if: \$\{\{ always\(\) && steps\.demande\.outputs\.ecrire == 'true' \}\}/, "l'enregistrement se fait meme si une ressource echoue, sauf essai a blanc");
+  assert.ok(yaml.indexOf("Lire la demande") < yaml.indexOf("npm ci"), "la demande est validee avant toute installation");
   assert.ok(/git pull --rebase/.test(yaml) && /git push/.test(yaml));
   assert.ok(!/--force|-f /.test(yaml.replace("rm -f", "")), "aucun push force");
-  const added = [...yaml.matchAll(/git add --all -- "\$chemin"/g)].length;
-  assert.equal(added, 1);
+  assert.equal([...yaml.matchAll(/git add --all -- "\$chemin"/g)].length, 1);
   const list = yaml.match(/for chemin in ([^;]+); do/)[1].split(" ");
   assert.ok(list.every((p) => p.startsWith("public/") || p.startsWith("assets/")), "seuls public/ et assets/ sont enregistres");
-  ok("workflow : declenchement manuel, entrees utilisateur passees par l'environnement (pas d'injection), actions epinglees par empreinte, outils epingles et sans scripts, droits d'ecriture limites, push sans force, seuls public/ et assets/ enregistres, aucun commentaire");
+  assert.ok(!list.includes("assets/demande.json"), "le fichier de demande n'est jamais reecrit par le workflow : pas de boucle");
+  ok("workflow : declenchement par fichier de demande sur book-musee ou a la main, aucune expression dans un script shell, demande validee avant tout, actions epinglees par empreinte, outils epingles et sans scripts, droits d'ecriture limites, push sans force, seuls public/ et assets/ enregistres, pas de boucle, aucun commentaire");
 }
 
-console.log("\nTous les tests passent (9 groupes de verifications).");
+console.log("\nTous les tests passent (10 groupes de verifications).");

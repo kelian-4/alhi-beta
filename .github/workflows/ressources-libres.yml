@@ -1,6 +1,11 @@
 name: Ressources libres
 
 on:
+  push:
+    branches:
+      - book-musee
+    paths:
+      - assets/demande.json
   workflow_dispatch:
     inputs:
       groupe:
@@ -55,6 +60,18 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Lire la demande
+        id: demande
+        env:
+          EVENEMENT: ${{ github.event_name }}
+          INPUT_GROUPE: ${{ inputs.groupe }}
+          INPUT_ECRIRE: ${{ inputs.ecrire }}
+          INPUT_URL_PERSONNAGE: ${{ inputs.url_personnage }}
+          INPUT_LICENCE_PERSONNAGE: ${{ inputs.licence_personnage }}
+          INPUT_AUTEUR_PERSONNAGE: ${{ inputs.auteur_personnage }}
+          INPUT_SOURCE_PERSONNAGE: ${{ inputs.source_personnage }}
+        run: node scripts/lire-demande.mjs >> "$GITHUB_OUTPUT"
+
       - name: Installer les dependances
         run: npm ci
 
@@ -65,15 +82,15 @@ jobs:
         id: telechargement
         continue-on-error: true
         env:
-          GROUPE: ${{ inputs.groupe }}
-          URL_PERSONNAGE: ${{ inputs.url_personnage }}
-          LICENCE_PERSONNAGE: ${{ inputs.licence_personnage }}
-          AUTEUR_PERSONNAGE: ${{ inputs.auteur_personnage }}
-          SOURCE_PERSONNAGE: ${{ inputs.source_personnage }}
+          GROUPE: ${{ steps.demande.outputs.groupe }}
+          URL_PERSONNAGE: ${{ steps.demande.outputs.url_personnage }}
+          LICENCE_PERSONNAGE: ${{ steps.demande.outputs.licence_personnage }}
+          AUTEUR_PERSONNAGE: ${{ steps.demande.outputs.auteur_personnage }}
+          SOURCE_PERSONNAGE: ${{ steps.demande.outputs.source_personnage }}
         run: node scripts/fetch-assets.mjs
 
       - name: Enregistrer dans le depot
-        if: ${{ always() && inputs.ecrire }}
+        if: ${{ always() && steps.demande.outputs.ecrire == 'true' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
