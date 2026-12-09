@@ -199,9 +199,11 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     const files = [];
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : files.push(path.relative(root, path.join(dir, e.name)))));
     walk(root);
-    const report = fs.existsSync(path.join(root, "assets", "rapport-telechargement.md")) ? fs.readFileSync(path.join(root, "assets", "rapport-telechargement.md"), "utf8") : "";
+    const read = (name) => (fs.existsSync(path.join(root, "assets", name)) ? fs.readFileSync(path.join(root, "assets", name), "utf8") : "");
+    const report = read("rapport-telechargement.md");
+    const research = read("recherche.md");
     fs.rmSync(root, { recursive: true, force: true });
-    return { status: result.status, out: result.stdout + result.stderr, files: files.sort(), report };
+    return { status: result.status, out: result.stdout + result.stderr, files: files.sort(), report, research };
   };
   const none = run({});
   assert.equal(none.status, 0, none.out);
@@ -232,7 +234,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   }
   const search = run({ RECHERCHE: "true" });
   assert.equal(search.status, 0, search.out);
-  assert.deepEqual(search.files, ["assets/manifest.json"], "en mode recherche rien n'est ecrit, ni rapport ni verrou");
+  assert.deepEqual(search.files, ["assets/manifest.json", "assets/recherche.md"], "en mode recherche : seulement le fichier de resultats, ni rapport de telechargement ni verrou ni ressource");
+  assert.ok(search.report === "" && search.research.includes("Recherche de candidats") && search.research.includes("recherche : rien a faire"));
   assert.ok(search.out.includes("::warning title=Ressources 1::IGNORE") && search.out.includes("recherche : rien a faire"));
   const invalid = run({}, { ...manifest, version: 9 });
   assert.equal(invalid.status, 2);
@@ -267,6 +270,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.throws(() => demandeFromEnv({ INPUT_ECRIRE: "peut-etre" }), /vrai ou faux/);
   assert.throws(() => demandeFromEnv({ INPUT_GROUPE: "x" }), /groupe inconnu/);
   const stored = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "demande.json"), "utf8"));
+  const chosen = Object.values(manifest.groups).flat().filter((e) => e.ids);
+  assert.ok(chosen.length >= 8 && chosen.every((e) => e.ids.length >= 1 && e.ids.length <= 4), "identifiants choisis dans le manifeste");
   assert.doesNotThrow(() => parseDemande(stored), "le fichier de demande du depot est valide");
   assert.equal(stored.ecrire, false, "le depot est livre avec un essai sans ecriture");
   assert.equal(demandeFromEnv({ INPUT_RECHERCHE: "true" }).recherche, true);
@@ -313,7 +318,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.match(yaml, /RECHERCHE: \$\{\{ steps\.demande\.outputs\.recherche \}\}/);
   for (const key of ["GROUPE", "ECRIRE", "RECHERCHE", "URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE"]) assert.match(yaml, new RegExp(`INPUT_${key}: \\$\\{\\{ inputs\\.`));
   assert.ok(!/ (GROUPE|URL_PERSONNAGE|LICENCE_PERSONNAGE|AUTEUR_PERSONNAGE|SOURCE_PERSONNAGE): \$\{\{ inputs\./.test(yaml), "le script de telechargement ne lit jamais directement les entrees brutes");
-  assert.match(yaml, /if: \$\{\{ always\(\) && steps\.demande\.outputs\.ecrire == 'true' \}\}/, "l'enregistrement se fait meme si une ressource echoue, sauf essai a blanc");
+  assert.match(yaml, /if: \$\{\{ always\(\) && \(steps\.demande\.outputs\.ecrire == 'true' \|\| steps\.demande\.outputs\.recherche == 'true'\) \}\}/, "l'enregistrement se fait meme si une ressource echoue, et pour une recherche, mais jamais pour un essai a blanc");
   assert.ok(yaml.indexOf("Lire la demande") < yaml.indexOf("npm ci"), "la demande est validee avant toute installation");
   assert.ok(/git pull --rebase/.test(yaml) && /git push/.test(yaml));
   assert.ok(!/--force|-f /.test(yaml.replace("rm -f", "")), "aucun push force");

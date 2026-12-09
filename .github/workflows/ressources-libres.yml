@@ -96,11 +96,11 @@ jobs:
         run: node scripts/fetch-assets.mjs
 
       - name: Enregistrer dans le depot
-        if: ${{ always() && steps.demande.outputs.ecrire == 'true' }}
+        if: ${{ always() && (steps.demande.outputs.ecrire == 'true' || steps.demande.outputs.recherche == 'true') }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for chemin in public/textures public/models/realiste public/models/personnes assets/assets.lock.json assets/rapport-telechargement.md; do
+          for chemin in public/textures public/models/realiste public/models/personnes assets/assets.lock.json assets/rapport-telechargement.md assets/recherche.md; do
             if [ -e "$chemin" ]; then git add --all -- "$chemin"; fi
           done
           if git diff --cached --quiet; then

@@ -1,27 +1,241 @@
 {
   "version": 1,
-  "budgets": { "texturePx": 1024, "modelKb": 600, "personKb": 2500, "totalMb": 40 },
+  "budgets": {
+    "texturePx": 1024,
+    "modelKb": 900,
+    "personKb": 2500,
+    "totalMb": 40
+  },
   "groups": {
     "textures": [
-      { "id": "platre-mur", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["plaster"], "exclude": ["damaged", "cracked", "stained", "dirty", "rough", "peeling"] },
-      { "id": "marbre-sol", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["marble"], "exclude": ["damaged", "cracked", "stained", "dirty"] },
-      { "id": "carreaux", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["tiles"], "exclude": ["damaged", "cracked", "stained", "dirty", "roof"] },
-      { "id": "ecorce", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["bark"], "exclude": ["dead", "burnt"] },
-      { "id": "herbe", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["grass"], "exclude": ["dead", "dry"] },
-      { "id": "dalles", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["paving"], "exclude": ["damaged", "wet"] },
-      { "id": "parquet", "source": "polyhaven-texture", "destination": "public/textures", "license": "CC0-1.0", "search": ["wood", "floor"], "exclude": ["damaged", "dirty", "burnt"] }
+      {
+        "id": "platre-mur",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "plaster"
+        ],
+        "exclude": [
+          "damaged",
+          "cracked",
+          "stained",
+          "dirty",
+          "rough",
+          "peeling"
+        ],
+        "ids": [
+          "white_plaster_02"
+        ]
+      },
+      {
+        "id": "marbre-sol",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "marble"
+        ],
+        "exclude": [
+          "damaged",
+          "cracked",
+          "stained",
+          "dirty"
+        ],
+        "ids": [
+          "marble_01"
+        ]
+      },
+      {
+        "id": "carreaux",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "tiles"
+        ],
+        "exclude": [
+          "damaged",
+          "cracked",
+          "stained",
+          "dirty",
+          "roof"
+        ],
+        "ids": [
+          "floor_tiles_06"
+        ]
+      },
+      {
+        "id": "ecorce",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "bark"
+        ],
+        "exclude": [
+          "dead",
+          "burnt"
+        ],
+        "ids": [
+          "bark_brown_02"
+        ]
+      },
+      {
+        "id": "herbe",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "grass"
+        ],
+        "exclude": [
+          "dead",
+          "dry"
+        ],
+        "ids": [
+          "leafy_grass"
+        ]
+      },
+      {
+        "id": "dalles",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "paving"
+        ],
+        "exclude": [
+          "damaged",
+          "wet"
+        ],
+        "ids": [
+          "precast_stone_paving"
+        ]
+      },
+      {
+        "id": "parquet",
+        "source": "polyhaven-texture",
+        "destination": "public/textures",
+        "license": "CC0-1.0",
+        "search": [
+          "wood",
+          "floor"
+        ],
+        "exclude": [
+          "damaged",
+          "dirty",
+          "burnt"
+        ],
+        "ids": [
+          "herringbone_parquet"
+        ]
+      }
     ],
     "modeles": [
-      { "id": "arbre", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["tree"], "exclude": ["dead", "stump", "trunk", "log"], "count": 2 },
-      { "id": "banc", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["bench"], "exclude": [], "count": 1 },
-      { "id": "lampadaire", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["lamp", "street"], "exclude": [], "count": 1 },
-      { "id": "chaise", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["chair"], "exclude": ["office"], "count": 2 },
-      { "id": "buisson", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["shrub"], "exclude": ["dead"], "count": 1 },
-      { "id": "fontaine", "source": "polyhaven-model", "destination": "public/models/realiste", "license": "CC0-1.0", "search": ["fountain"], "exclude": [], "count": 1 }
+      {
+        "id": "arbre",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "tree"
+        ],
+        "exclude": [
+          "dead",
+          "stump",
+          "trunk",
+          "log"
+        ],
+        "count": 1,
+        "ids": [
+          "tree_small_02",
+          "island_tree_03",
+          "pine_sapling_small"
+        ]
+      },
+      {
+        "id": "banc",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "bench"
+        ],
+        "exclude": [],
+        "count": 1,
+        "ids": [
+          "painted_wooden_bench"
+        ]
+      },
+      {
+        "id": "lampadaire",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "lamp",
+          "street"
+        ],
+        "exclude": [],
+        "count": 1,
+        "ids": [
+          "street_lamp_02",
+          "street_lamp_01"
+        ]
+      },
+      {
+        "id": "chaise",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "chair"
+        ],
+        "exclude": [
+          "office"
+        ],
+        "count": 2
+      },
+      {
+        "id": "buisson",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "shrub"
+        ],
+        "exclude": [
+          "dead"
+        ],
+        "count": 1
+      },
+      {
+        "id": "fontaine",
+        "source": "polyhaven-model",
+        "destination": "public/models/realiste",
+        "license": "CC0-1.0",
+        "search": [
+          "fountain"
+        ],
+        "exclude": [],
+        "count": 1
+      }
     ],
     "personnes": [
-      { "id": "kenney-personnages", "source": "kenney", "destination": "public/models/personnes", "license": "CC0-1.0", "page": "https://kenney.nl/assets/animated-characters-1" },
-      { "id": "personnage-fourni", "source": "url", "destination": "public/models/personnes", "license": "CC0-1.0" }
+      {
+        "id": "kenney-personnages",
+        "source": "kenney",
+        "destination": "public/models/personnes",
+        "license": "CC0-1.0",
+        "page": "https://kenney.nl/assets/animated-characters-1"
+      },
+      {
+        "id": "personnage-fourni",
+        "source": "url",
+        "destination": "public/models/personnes",
+        "license": "CC0-1.0"
+      }
     ]
   }
 }

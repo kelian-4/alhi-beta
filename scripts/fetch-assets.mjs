@@ -305,7 +305,7 @@ async function main() {
   const budget = budgetState(totalBytes, manifest.budgets.totalMb);
   const lines = results.map(reportLine);
   const report = [`Rapport de telechargement des ressources libres`, ``, `Groupe : ${GROUPE}`, `Execution : ${process.env.GITHUB_RUN_ID ?? "locale"}`, `Poids ajoute : ${budget.used} Mo sur ${manifest.budgets.totalMb} Mo`, ``, ...lines.map((line) => `- ${line}`), ``].join("\n");
-  if (!RECHERCHE) writeFile(path.join(ROOT, "assets", "rapport-telechargement.md"), Buffer.from(report));
+  writeFile(path.join(ROOT, "assets", RECHERCHE ? "recherche.md" : "rapport-telechargement.md"), Buffer.from(RECHERCHE ? report.replace("Rapport de telechargement", "Recherche de candidats") : report));
   for (const [index, result] of results.entries()) {
     const level = result.status === "echec" ? "error" : result.status === "ignore" ? "warning" : "notice";
     console.log(`::${level} title=Ressources ${index + 1}::${lines[index].replace(/[\r\n%]/g, " ").slice(0, 1400)}`);
