@@ -10,6 +10,7 @@ import {
   ALLOWED_HOSTS,
   assertHttps,
   assertZipEntries,
+  matchesTerm,
   budgetState,
   checkModel,
   findZipLinks,
@@ -17,6 +18,9 @@ import {
   licenseText,
   mergeLock,
   pageSaysCc0,
+  anchorHints,
+  describeCandidates,
+  pickCandidates,
   pickModelFiles,
   pickTextureFiles,
   rankPolyHaven,
@@ -43,6 +47,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.ok(bad((m) => ((m.groups.textures[0].source = "magie"), m)).some((p) => p.includes("source")));
   assert.ok(bad((m) => ((m.groups.textures[0].id = "../evil"), m)).some((p) => p.includes("identifiant")));
   assert.ok(bad((m) => ((m.groups.textures[0].search = []), m)).some((p) => p.includes("recherche")));
+  assert.ok(bad((m) => ((m.groups.textures[0].ids = ["../etc/passwd"]), m)).some((p) => p.includes("identifiants")));
+  assert.ok(bad((m) => ((m.groups.textures[0].ids = "marble_01"), m)).some((p) => p.includes("identifiants")));
+  assert.deepEqual(bad((m) => ((m.groups.textures[0].ids = ["marble_01", "beige_wall_001"]), m)), [], "une liste d'identifiants valide est acceptee");
   assert.ok(bad((m) => ((m.groups.personnes[0].page = "http://kenney.nl/x"), m)).some((p) => p.includes("securisee")));
   assert.ok(bad((m) => ((m.groups.personnes[0].page = "https://evil.example/x"), m)).some((p) => p.includes("autorise")));
   assert.ok(bad((m) => (delete m.groups.modeles, m)).some((p) => p.includes("modeles")));
@@ -75,11 +82,12 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
 
 {
   const list = {
-    tree_small_02: { name: "Small Tree", tags: ["tree", "plant"], categories: ["nature"], download_count: 500, authors: { "Jane Doe": "All" } },
+    tree_small_02: { name: "Small Tree", tags: ["tree", "plant"], categories: ["nature", "plants"], download_count: 500, authors: { "Jane Doe": "All" } },
     tree_dead_01: { name: "Dead Tree", tags: ["tree", "dead"], categories: ["nature"], download_count: 900, authors: { Someone: "All" } },
     tree_big_01: { name: "Big Tree", tags: ["tree"], categories: ["nature"], download_count: 800, authors: {} },
     bench_01: { name: "Bench", tags: ["bench"], categories: ["furniture"], download_count: 100 },
     tree_alpha: { name: "Alpha Tree", tags: ["tree"], categories: ["nature"], download_count: 800 },
+    street_rat: { name: "Street Rat", tags: ["tree", "animal"], categories: ["animals"], download_count: 5000 },
   };
   assert.deepEqual(rankPolyHaven(list, { search: ["tree"], limit: 10 }).map((r) => r.id), ["tree_dead_01", "tree_alpha", "tree_big_01", "tree_small_02"], "tri par popularite puis par nom");
   assert.deepEqual(rankPolyHaven(list, { search: ["tree"], exclude: ["dead"], limit: 2 }).map((r) => r.id), ["tree_alpha", "tree_big_01"], "exclusions et limite");
@@ -88,6 +96,23 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.deepEqual(rankPolyHaven(null, { search: ["tree"] }), []);
   assert.deepEqual(rankPolyHaven(list, { search: ["tree"], limit: 1 })[0].authors, ["Someone"]);
   assert.deepEqual(rankPolyHaven(list, { search: ["bench"] })[0].authors, [], "auteur inconnu : liste vide");
+  assert.ok(!rankPolyHaven(list, { search: ["tree"], limit: 10 }).some((r) => r.id === "street_rat"), "une etiquette seule ne suffit pas : seul le nom, l'identifiant ou la categorie comptent");
+  assert.ok(matchesTerm("tree_small_02", "tree") && matchesTerm("Pine Trees", "tree") && matchesTerm("nature/trees", "tree") && matchesTerm("rock_tile_floor", "tiles") && matchesTerm("grass_medium", "grass"), "mots entiers, pluriels compris");
+  assert.ok(!matchesTerm("street_lamp_01", "tree") && !matchesTerm("street_rat", "tree") && !matchesTerm("restaurant", "tree") && !matchesTerm("marble_01", "marbles2"), "un morceau de mot ne compte pas : street ne contient pas l'arbre");
+  assert.ok(matchesTerm("TREE", "tree") && matchesTerm("tree", "TREE"), "sans tenir compte des majuscules");
+  assert.ok(!rankPolyHaven({ street_lamp_01: { name: "Street Lamp", download_count: 9999 } }, { search: ["tree"] }).length, "le cas reel : un lampadaire de rue n'est pas un arbre");
+  const byId = pickCandidates(list, { search: ["tree"], exclude: ["dead"], ids: ["bench_01", "tree_big_01", "absent_01", "bench_01"] }, 4);
+  assert.deepEqual(byId.map((c) => c.id), ["bench_01", "tree_big_01", "tree_alpha", "tree_small_02"], "les identifiants choisis passent d'abord, les inconnus et doublons sont ignores, puis la recherche complete");
+  assert.deepEqual(pickCandidates(list, { search: ["tree"], exclude: [] }, 2).map((c) => c.id), ["tree_dead_01", "tree_alpha"], "sans identifiants : la recherche seule");
+  assert.deepEqual(pickCandidates(null, { search: ["tree"], ids: ["x"] }, 3), []);
+  assert.equal(pickCandidates(list, { search: ["tree"], ids: ["bench_01", "tree_big_01"] }, 2).length, 2, "jamais plus de candidats que demande, meme avec des identifiants choisis");
+  assert.equal(pickCandidates(list, { search: ["tree"], ids: ["bench_01", "tree_big_01", "tree_alpha"] }, 1).length, 1);
+  assert.equal(describeCandidates(byId.slice(0, 2)), "bench_01 [furniture] 100 ; tree_big_01 [nature] 800");
+  assert.equal(describeCandidates([]), "");
+  const hints = anchorHints('<a href="/media/kenney_x.zip">a</a><img src="/img/logo.png"><a data-download="/files/y.zip">b</a><a href="/media/kenney_x.zip">c</a>');
+  assert.deepEqual(hints, ["/media/kenney_x.zip", "/files/y.zip"], "indices de telechargement sans doublon ni image sans rapport");
+  assert.deepEqual(anchorHints("<p>rien</p>"), []);
+  assert.equal(anchorHints(Array.from({ length: 30 }, (_, i) => `<a href="/media/f${i}.zip">x</a>`).join("")).length, 8);
 
   const modelFiles = { gltf: { "1k": { gltf: { url: "https://dl.polyhaven.org/m.gltf", size: 10, include: { "m.bin": { url: "https://dl.polyhaven.org/m.bin", size: 5 }, "textures/d.jpg": { url: "https://dl.polyhaven.org/d.jpg" } } } } } };
   const picked = pickModelFiles(modelFiles, "1k");
@@ -197,6 +222,18 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     assert.ok(result.report.includes("ECHEC") && result.report.includes(expected), `${expected} : ${result.report}`);
     assert.ok(!result.files.some((f) => f.startsWith("public")), "un echec n'ecrit aucune ressource");
   }
+  const source = fs.readFileSync(path.join(PROJECT, "scripts", "fetch-assets.mjs"), "utf8");
+  for (const name of ["fetchTexture", "fetchModel", "fetchKenney"]) {
+    const body = source.slice(source.indexOf(`async function ${name}(`), source.indexOf("\nasync function ", source.indexOf(`async function ${name}(`) + 10));
+    const stop = body.indexOf("if (RECHERCHE)");
+    assert.ok(stop > 0, `${name} gere le mode recherche`);
+    const before = body.slice(0, stop);
+    assert.ok(!/download\(/.test(before.replace(/await download\(entry\.page[^\n]*\n/, "")) && !before.includes("/files/") && !before.includes("sharp("), `${name} ne telecharge ni ne convertit rien avant de sortir en mode recherche`);
+  }
+  const search = run({ RECHERCHE: "true" });
+  assert.equal(search.status, 0, search.out);
+  assert.deepEqual(search.files, ["assets/manifest.json"], "en mode recherche rien n'est ecrit, ni rapport ni verrou");
+  assert.ok(search.out.includes("::warning title=Ressources 1::IGNORE") && search.out.includes("recherche : rien a faire"));
   const invalid = run({}, { ...manifest, version: 9 });
   assert.equal(invalid.status, 2);
   assert.ok(invalid.out.includes("Manifeste invalide"));
@@ -207,8 +244,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
 
 {
   const valid = { groupe: "modeles", ecrire: true, url_personnage: "https://exemple.org/p.glb", licence_personnage: "CC-BY-4.0", auteur_personnage: "Jane Doe", source_personnage: "https://exemple.org/p", numero: 3 };
-  assert.deepEqual(parseDemande(valid), { groupe: "modeles", ecrire: true, url_personnage: "https://exemple.org/p.glb", licence_personnage: "CC-BY-4.0", auteur_personnage: "Jane Doe", source_personnage: "https://exemple.org/p" });
-  assert.deepEqual(parseDemande({}), { groupe: "tous", ecrire: false, url_personnage: "", licence_personnage: "CC0-1.0", auteur_personnage: "", source_personnage: "" }, "valeurs par defaut : essai sans ecriture");
+  assert.deepEqual(parseDemande(valid), { groupe: "modeles", ecrire: true, recherche: false, url_personnage: "https://exemple.org/p.glb", licence_personnage: "CC-BY-4.0", auteur_personnage: "Jane Doe", source_personnage: "https://exemple.org/p" });
+  assert.deepEqual(parseDemande({}), { groupe: "tous", ecrire: false, recherche: false, url_personnage: "", licence_personnage: "CC0-1.0", auteur_personnage: "", source_personnage: "" }, "valeurs par defaut : essai sans ecriture");
   assert.equal(parseDemande({ auteur_personnage: "  Jane  " }).auteur_personnage, "Jane");
   const bad = [
     [null, "objet"], [[], "objet"], ["texte", "objet"],
@@ -217,11 +254,12 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     [{ licence_personnage: "MIT" }, "licence"], [{ licence_personnage: 5 }, "texte"],
     [{ auteur_personnage: "A\nB" }, "saut de ligne"], [{ url_personnage: "https://x.example/\r\nevil=1" }, "saut de ligne"], [{ source_personnage: "a\0b" }, "saut de ligne"],
     [{ auteur_personnage: "x".repeat(121) }, "trop long"], [{ url_personnage: "x".repeat(501) }, "trop long"],
+    [{ recherche: "oui" }, "vrai ou faux"], [{ recherche: true, ecrire: true }, "ensemble"],
     [{ numero: 1.5 }, "entier"], [{ numero: "1" }, "entier"], [{ pirate: 1 }, "champ inconnu"],
   ];
   for (const [input, expected] of bad) assert.throws(() => parseDemande(input), new RegExp(expected), JSON.stringify(input));
   const lines = outputLines(parseDemande(valid));
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
   assert.ok(lines.every((line) => !/[\r\n]/.test(line) && /^[a-z_]+=/.test(line)), "une ligne par champ, sans saut de ligne");
   assert.deepEqual(demandeFromEnv({ INPUT_GROUPE: "textures", INPUT_ECRIRE: "true" }), { ...parseDemande({}), groupe: "textures", ecrire: true });
   assert.deepEqual(demandeFromEnv({}), parseDemande({}), "dispatch sans entree : valeurs par defaut");
@@ -231,6 +269,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   const stored = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "demande.json"), "utf8"));
   assert.doesNotThrow(() => parseDemande(stored), "le fichier de demande du depot est valide");
   assert.equal(stored.ecrire, false, "le depot est livre avec un essai sans ecriture");
+  assert.equal(demandeFromEnv({ INPUT_RECHERCHE: "true" }).recherche, true);
+  assert.equal(demandeFromEnv({ INPUT_RECHERCHE: "false" }).recherche, false);
+  assert.throws(() => demandeFromEnv({ INPUT_RECHERCHE: "true", INPUT_ECRIRE: "true" }), /ensemble/);
   const read = (env, content) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ali-demande-"));
     fs.mkdirSync(path.join(root, "assets"));
@@ -269,7 +310,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.ok(/@gltf-transform\/core@\d+\.\d+\.\d+ /.test(yaml) && !/@latest|@\^|@~/.test(yaml), "versions des outils epinglees exactement");
   assert.ok(/--ignore-scripts/.test(yaml.split("\n").find((l) => l.includes("gltf-transform"))), "installation sans scripts d'installation");
   for (const key of ["URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE", "GROUPE"]) assert.match(yaml, new RegExp(`${key}: \\$\\{\\{ steps\\.demande\\.outputs\\.`), `${key} vient de la demande validee`);
-  for (const key of ["GROUPE", "ECRIRE", "URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE"]) assert.match(yaml, new RegExp(`INPUT_${key}: \\$\\{\\{ inputs\\.`));
+  assert.match(yaml, /RECHERCHE: \$\{\{ steps\.demande\.outputs\.recherche \}\}/);
+  for (const key of ["GROUPE", "ECRIRE", "RECHERCHE", "URL_PERSONNAGE", "LICENCE_PERSONNAGE", "AUTEUR_PERSONNAGE", "SOURCE_PERSONNAGE"]) assert.match(yaml, new RegExp(`INPUT_${key}: \\$\\{\\{ inputs\\.`));
   assert.ok(!/ (GROUPE|URL_PERSONNAGE|LICENCE_PERSONNAGE|AUTEUR_PERSONNAGE|SOURCE_PERSONNAGE): \$\{\{ inputs\./.test(yaml), "le script de telechargement ne lit jamais directement les entrees brutes");
   assert.match(yaml, /if: \$\{\{ always\(\) && steps\.demande\.outputs\.ecrire == 'true' \}\}/, "l'enregistrement se fait meme si une ressource echoue, sauf essai a blanc");
   assert.ok(yaml.indexOf("Lire la demande") < yaml.indexOf("npm ci"), "la demande est validee avant toute installation");

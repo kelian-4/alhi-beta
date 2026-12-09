@@ -9,18 +9,20 @@ import {
   ALLOWED_LICENSES,
   GROUPS,
   assertHttps,
+  anchorHints,
   assertZipEntries,
   budgetState,
   checkModel,
+  describeCandidates,
   findZipLinks,
   hostOf,
   glbInfo,
   licenseText,
   mergeLock,
   pageSaysCc0,
+  pickCandidates,
   pickModelFiles,
   pickTextureFiles,
-  rankPolyHaven,
   reportLine,
   safeJoin,
   sha256,
@@ -33,6 +35,7 @@ const GROUPE = process.env.GROUPE ?? "tous";
 const USER_AGENT = "ali-archive-asset-fetch (https://github.com/kelian-4/alhi-beta)";
 const MAX_DOWNLOAD = 80 * 1024 * 1024;
 const RESOLUTION = "1k";
+const RECHERCHE = process.env.RECHERCHE === "true";
 
 function isPrivateHost(hostname) {
   return /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[::1\])/.test(hostname) || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) || !hostname.includes(".");
@@ -121,9 +124,15 @@ function failure(group, id, detail) {
   return { group, id, status: "echec", detail, bytes: 0 };
 }
 
+function search(group, entry, list) {
+  const found = pickCandidates(list, { ...entry, ids: [] }, 14);
+  return { group, id: entry.id, status: "ok", detail: `RECHERCHE ${entry.search.join("+")} : ${found.length === 0 ? "aucun candidat" : describeCandidates(found)}`, bytes: 0 };
+}
+
 async function fetchTexture(entry, context) {
   context.polyTextures ??= await polyJson("https://api.polyhaven.com/assets?t=textures");
-  const [pick] = rankPolyHaven(context.polyTextures, { search: entry.search, exclude: entry.exclude, limit: 1 });
+  if (RECHERCHE) return search("textures", entry, context.polyTextures);
+  const [pick] = pickCandidates(context.polyTextures, entry, 1);
   if (!pick) return failure("textures", entry.id, `aucune texture Poly Haven pour ${entry.search.join(" + ")}`);
   const files = pickTextureFiles(await polyJson(`https://api.polyhaven.com/files/${pick.id}`), RESOLUTION);
   if (!files) return failure("textures", entry.id, `${pick.id} : pas de fichiers ${RESOLUTION}`);
@@ -148,7 +157,8 @@ async function fetchTexture(entry, context) {
 
 async function fetchModel(entry, context) {
   context.polyModels ??= await polyJson("https://api.polyhaven.com/assets?t=models");
-  const picks = rankPolyHaven(context.polyModels, { search: entry.search, exclude: entry.exclude, limit: (entry.count ?? 1) * 3 });
+  if (RECHERCHE) return [search("modeles", entry, context.polyModels)];
+  const picks = pickCandidates(context.polyModels, entry, (entry.count ?? 1) * 3);
   if (picks.length === 0) return [failure("modeles", entry.id, `aucun modele Poly Haven pour ${entry.search.join(" + ")}`)];
   const results = [];
   let kept = 0;
@@ -225,6 +235,7 @@ async function processPeople(buffer, entry, context, meta) {
 
 async function fetchKenney(entry, context) {
   const html = await download(entry.page, { hosts: ["kenney.nl"], maxBytes: 5 * 1024 * 1024, asText: true });
+  if (RECHERCHE) return [{ group: "personnes", id: entry.id, status: "ok", detail: `RECHERCHE page ${html.length} octets, CC0 : ${pageSaysCc0(html)}, indices : ${anchorHints(html).join(" ; ") || "aucun"}`, bytes: 0 }];
   if (!pageSaysCc0(html)) return [failure("personnes", entry.id, "la page ne mentionne pas la licence CC0 : refuse")];
   const [link] = findZipLinks(html, entry.page);
   if (!link) return [failure("personnes", entry.id, "aucun lien de telechargement trouve sur la page")];
@@ -234,6 +245,7 @@ async function fetchKenney(entry, context) {
 
 async function fetchUrl(entry, context) {
   const url = process.env.URL_PERSONNAGE ?? "";
+  if (RECHERCHE) return [{ group: "personnes", id: entry.id, status: "ignore", detail: "recherche : rien a faire", bytes: 0 }];
   if (url === "") return [{ group: "personnes", id: entry.id, status: "ignore", detail: "aucune adresse fournie", bytes: 0 }];
   const license = process.env.LICENCE_PERSONNAGE ?? "";
   const author = (process.env.AUTEUR_PERSONNAGE ?? "").trim();
@@ -285,18 +297,18 @@ async function main() {
       }
     }
   }
-  for (const [file, items] of context.licenses) context.write(file, Buffer.from(licenseText(items)));
+  for (const [file, items] of RECHERCHE ? [] : context.licenses) context.write(file, Buffer.from(licenseText(items)));
   const lockPath = path.join(ROOT, "assets", "assets.lock.json");
   let lock = fs.existsSync(lockPath) ? JSON.parse(fs.readFileSync(lockPath, "utf8")) : {};
   for (const result of results) if (result.status === "ok") lock = mergeLock(lock, `${result.group}/${result.id}`, { source: result.source, license: result.license, bytes: result.bytes, sha256: result.hash });
-  writeFile(lockPath, Buffer.from(`${JSON.stringify(lock, null, 2)}\n`));
+  if (!RECHERCHE) writeFile(lockPath, Buffer.from(`${JSON.stringify(lock, null, 2)}\n`));
   const budget = budgetState(totalBytes, manifest.budgets.totalMb);
   const lines = results.map(reportLine);
   const report = [`Rapport de telechargement des ressources libres`, ``, `Groupe : ${GROUPE}`, `Execution : ${process.env.GITHUB_RUN_ID ?? "locale"}`, `Poids ajoute : ${budget.used} Mo sur ${manifest.budgets.totalMb} Mo`, ``, ...lines.map((line) => `- ${line}`), ``].join("\n");
-  writeFile(path.join(ROOT, "assets", "rapport-telechargement.md"), Buffer.from(report));
+  if (!RECHERCHE) writeFile(path.join(ROOT, "assets", "rapport-telechargement.md"), Buffer.from(report));
   for (const [index, result] of results.entries()) {
     const level = result.status === "echec" ? "error" : result.status === "ignore" ? "warning" : "notice";
-    console.log(`::${level} title=Ressources ${index + 1}::${lines[index].replace(/[\r\n%]/g, " ")}`);
+    console.log(`::${level} title=Ressources ${index + 1}::${lines[index].replace(/[\r\n%]/g, " ").slice(0, 1400)}`);
   }
   console.log(report);
   process.exit(results.some((r) => r.status === "echec") ? 1 : 0);

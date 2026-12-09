@@ -1,7 +1,7 @@
 import { ALLOWED_LICENSES, GROUPS } from "./assets.mjs";
 
 export const GROUPES_DEMANDE = ["tous", ...GROUPS];
-const KEYS = ["groupe", "ecrire", "url_personnage", "licence_personnage", "auteur_personnage", "source_personnage", "numero"];
+const KEYS = ["groupe", "ecrire", "recherche", "url_personnage", "licence_personnage", "auteur_personnage", "source_personnage", "numero"];
 
 function text(value, label, max) {
   if (value === undefined || value === null) return "";
@@ -18,12 +18,16 @@ export function parseDemande(raw) {
   if (!GROUPES_DEMANDE.includes(groupe)) throw new Error(`groupe inconnu : ${String(groupe).slice(0, 30)}`);
   const ecrire = raw.ecrire ?? false;
   if (typeof ecrire !== "boolean") throw new Error("ecrire doit etre vrai ou faux");
+  const recherche = raw.recherche ?? false;
+  if (typeof recherche !== "boolean") throw new Error("recherche doit etre vrai ou faux");
+  if (recherche && ecrire) throw new Error("recherche et ecrire ne peuvent pas etre actives ensemble");
   const licence = text(raw.licence_personnage, "licence_personnage", 20) || "CC0-1.0";
   if (!ALLOWED_LICENSES[licence]) throw new Error("licence_personnage non autorisee");
   if (raw.numero !== undefined && !Number.isInteger(raw.numero)) throw new Error("numero doit etre un entier");
   return {
     groupe,
     ecrire,
+    recherche,
     url_personnage: text(raw.url_personnage, "url_personnage", 500),
     licence_personnage: licence,
     auteur_personnage: text(raw.auteur_personnage, "auteur_personnage", 120),
@@ -36,6 +40,7 @@ export function demandeFromEnv(env) {
   return parseDemande({
     groupe: env.INPUT_GROUPE || "tous",
     ecrire: flag === "true" ? true : flag === "false" || flag === undefined || flag === "" ? false : flag,
+    recherche: env.INPUT_RECHERCHE === "true",
     url_personnage: env.INPUT_URL_PERSONNAGE ?? "",
     licence_personnage: env.INPUT_LICENCE_PERSONNAGE || "CC0-1.0",
     auteur_personnage: env.INPUT_AUTEUR_PERSONNAGE ?? "",

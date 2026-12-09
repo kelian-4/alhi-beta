@@ -17,6 +17,10 @@ on:
           - textures
           - modeles
           - personnes
+      recherche:
+        description: Lister les candidats sans rien telecharger
+        type: boolean
+        default: false
       ecrire:
         description: Enregistrer les fichiers dans le depot (sinon essai sans ecriture)
         type: boolean
@@ -66,6 +70,7 @@ jobs:
           EVENEMENT: ${{ github.event_name }}
           INPUT_GROUPE: ${{ inputs.groupe }}
           INPUT_ECRIRE: ${{ inputs.ecrire }}
+          INPUT_RECHERCHE: ${{ inputs.recherche }}
           INPUT_URL_PERSONNAGE: ${{ inputs.url_personnage }}
           INPUT_LICENCE_PERSONNAGE: ${{ inputs.licence_personnage }}
           INPUT_AUTEUR_PERSONNAGE: ${{ inputs.auteur_personnage }}
@@ -83,6 +88,7 @@ jobs:
         continue-on-error: true
         env:
           GROUPE: ${{ steps.demande.outputs.groupe }}
+          RECHERCHE: ${{ steps.demande.outputs.recherche }}
           URL_PERSONNAGE: ${{ steps.demande.outputs.url_personnage }}
           LICENCE_PERSONNAGE: ${{ steps.demande.outputs.licence_personnage }}
           AUTEUR_PERSONNAGE: ${{ steps.demande.outputs.auteur_personnage }}

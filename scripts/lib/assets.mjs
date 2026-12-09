@@ -69,6 +69,7 @@ export function validateManifest(manifest) {
       if (!SOURCES.includes(entry?.source)) problems.push(`${label} : source inconnue`);
       if (!ALLOWED_DESTINATIONS.some((dest) => entry?.destination === dest)) problems.push(`${label} : destination non autorisee`);
       if (entry?.source === "polyhaven-texture" || entry?.source === "polyhaven-model") {
+        if (entry.ids !== undefined && (!Array.isArray(entry.ids) || entry.ids.some((id) => !/^[a-z0-9_]{3,60}$/.test(id)))) problems.push(`${label} : liste d'identifiants invalide`);
         if (!Array.isArray(entry.search) || entry.search.length === 0 || entry.search.some((term) => typeof term !== "string" || term.length < 3)) problems.push(`${label} : termes de recherche manquants`);
         if (entry.license !== "CC0-1.0") problems.push(`${label} : Poly Haven doit etre CC0-1.0`);
       }
@@ -86,15 +87,40 @@ export function validateManifest(manifest) {
   return problems;
 }
 
+const stem = (word) => (word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word);
+
+export function matchesTerm(haystack, term) {
+  const wanted = stem(term.toLowerCase());
+  return haystack.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).some((word) => stem(word).startsWith(wanted));
+}
+
 export function rankPolyHaven(list, { search, exclude = [], limit = 1 }) {
-  const terms = search.map((term) => term.toLowerCase());
-  const banned = exclude.map((term) => term.toLowerCase());
   return Object.entries(list ?? {})
-    .map(([id, info]) => ({ id, info, haystack: [id, info?.name ?? "", ...(info?.tags ?? []), ...(info?.categories ?? [])].join(" ").toLowerCase() }))
-    .filter(({ haystack }) => terms.every((term) => haystack.includes(term)) && !banned.some((term) => haystack.includes(term)))
+    .map(([id, info]) => ({ id, info, haystack: [id, info?.name ?? "", ...(info?.categories ?? [])].join(" ") }))
+    .filter(({ haystack }) => search.every((term) => matchesTerm(haystack, term)) && !exclude.some((term) => matchesTerm(haystack, term)))
     .sort((a, b) => (b.info?.download_count ?? 0) - (a.info?.download_count ?? 0) || a.id.localeCompare(b.id))
     .slice(0, limit)
-    .map(({ id, info }) => ({ id, name: info?.name ?? id, authors: Object.keys(info?.authors ?? {}), downloads: info?.download_count ?? 0 }));
+    .map(({ id, info }) => ({ id, name: info?.name ?? id, authors: Object.keys(info?.authors ?? {}), downloads: info?.download_count ?? 0, categories: info?.categories ?? [] }));
+}
+
+export function pickCandidates(list, entry, limit) {
+  const chosen = [];
+  for (const id of entry.ids ?? []) {
+    const info = list?.[id];
+    if (info && !chosen.some((item) => item.id === id)) chosen.push({ id, name: info.name ?? id, authors: Object.keys(info.authors ?? {}), downloads: info.download_count ?? 0, categories: info.categories ?? [] });
+  }
+  for (const item of rankPolyHaven(list, { search: entry.search, exclude: entry.exclude, limit: limit + chosen.length })) if (!chosen.some((other) => other.id === item.id)) chosen.push(item);
+  return chosen.slice(0, limit);
+}
+
+export function describeCandidates(candidates) {
+  return candidates.map((item) => `${item.id} [${item.categories.join("/")}] ${item.downloads}`).join(" ; ");
+}
+
+export function anchorHints(html, limit = 8) {
+  const hints = [];
+  for (const match of html.matchAll(/(?:href|src|data-[a-z-]+)=["']([^"']{4,200})["']/gi)) if (/zip|download|media|file/i.test(match[1])) hints.push(match[1]);
+  return [...new Set(hints)].slice(0, limit);
 }
 
 export function pickModelFiles(files, resolution) {

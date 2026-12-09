@@ -1,9 +1,10 @@
 {
   "groupe": "tous",
   "ecrire": false,
+  "recherche": true,
   "url_personnage": "",
   "licence_personnage": "CC0-1.0",
   "auteur_personnage": "",
   "source_personnage": "",
-  "numero": 1
+  "numero": 2
 }
