@@ -195,7 +195,11 @@
         "exclude": [
           "office"
         ],
-        "count": 2
+        "count": 2,
+        "ids": [
+          "WoodenChair_01",
+          "painted_wooden_chair_01"
+        ]
       },
       {
         "id": "buisson",
@@ -208,27 +212,36 @@
         "exclude": [
           "dead"
         ],
-        "count": 1
-      },
-      {
-        "id": "fontaine",
-        "source": "polyhaven-model",
-        "destination": "public/models/realiste",
-        "license": "CC0-1.0",
-        "search": [
-          "fountain"
-        ],
-        "exclude": [],
-        "count": 1
+        "count": 1,
+        "ids": [
+          "shrub_01",
+          "shrub_04"
+        ]
       }
     ],
     "personnes": [
       {
-        "id": "kenney-personnages",
-        "source": "kenney",
+        "id": "scitizia",
+        "source": "github",
         "destination": "public/models/personnes",
         "license": "CC0-1.0",
-        "page": "https://kenney.nl/assets/animated-characters-1"
+        "title": "Scitizia People",
+        "author": "kayquer (Scitizia)",
+        "page": "https://github.com/kayquer/scitizia-pessoas-64",
+        "repo": "kayquer/scitizia-pessoas-64",
+        "ref": "6b06065b84e0c363e6240922830fc1f3d36131c2",
+        "licenseFile": "LICENSE",
+        "licenseMarker": "CC0 1.0 Universal",
+        "files": [
+          "modelos/multidao_01.glb",
+          "modelos/multidao_05.glb",
+          "modelos/multidao_09.glb",
+          "modelos/multidao_13.glb",
+          "modelos/multidao_17.glb",
+          "modelos/multidao_21.glb",
+          "modelos/marta.glb",
+          "modelos/zelia.glb"
+        ]
       },
       {
         "id": "personnage-fourni",

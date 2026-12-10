@@ -7,20 +7,19 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import {
   ALLOWED_LICENSES,
+  DEFAULT_GROUPS,
   GROUPS,
   assertHttps,
-  anchorHints,
   assertZipEntries,
   budgetState,
   checkModel,
   describeCandidates,
-  findZipLinks,
   hostOf,
   glbInfo,
   licenseText,
   mergeLock,
-  pageSaysCc0,
   pickCandidates,
+  rawUrl,
   pickModelFiles,
   pickTextureFiles,
   reportLine,
@@ -233,14 +232,35 @@ async function processPeople(buffer, entry, context, meta) {
   return results;
 }
 
-async function fetchKenney(entry, context) {
-  const html = await download(entry.page, { hosts: ["kenney.nl"], maxBytes: 5 * 1024 * 1024, asText: true });
-  if (RECHERCHE) return [{ group: "personnes", id: entry.id, status: "ok", detail: `RECHERCHE page ${html.length} octets, CC0 : ${pageSaysCc0(html)}, indices : ${anchorHints(html).join(" ; ") || "aucun"}`, bytes: 0 }];
-  if (!pageSaysCc0(html)) return [failure("personnes", entry.id, "la page ne mentionne pas la licence CC0 : refuse")];
-  const [link] = findZipLinks(html, entry.page);
-  if (!link) return [failure("personnes", entry.id, "aucun lien de telechargement trouve sur la page")];
-  const zip = await download(link, { hosts: ["kenney.nl"] });
-  return processPeople(zip, entry, context, { authors: ["Kenney (kenney.nl)"], source: entry.page, license: entry.license });
+async function fetchGithub(entry, context) {
+  if (RECHERCHE) return [{ group: "personnes", id: entry.id, status: "ignore", detail: "recherche : rien a faire", bytes: 0 }];
+  const licenseBody = await download(rawUrl(entry.repo, entry.ref, entry.licenseFile), { hosts: ["raw.githubusercontent.com"], maxBytes: 200 * 1024, asText: true });
+  if (!licenseBody.includes(entry.licenseMarker)) return [failure("personnes", entry.id, `le texte de licence ne contient pas "${entry.licenseMarker}" : refuse`)];
+  const folder = safeJoin(ROOT, entry.destination);
+  const results = [];
+  const items = [];
+  for (const file of entry.files) {
+    const base = path.basename(file, ".glb");
+    const label = `${entry.id}-${base}`;
+    try {
+      const buffer = await download(rawUrl(entry.repo, entry.ref, file), { hosts: ["raw.githubusercontent.com"] });
+      const info = glbInfo(buffer);
+      const problems = checkModel(info, { maxKb: context.manifest.budgets.personKb, needSkin: true, needAnimation: true });
+      if (problems.length > 0) {
+        results.push({ group: "personnes", id: label, status: "ignore", detail: problems.join(" ; "), bytes: 0 });
+        continue;
+      }
+      context.write(safeJoin(folder, `${entry.id}-${base}.glb`), buffer);
+      items.push({ title: `${entry.id}-${base}.glb : ${entry.title}`, authors: [entry.author], source: `${entry.page}/blob/${entry.ref}/${file}`, license: entry.license, changes: "aucune (fichier copie tel quel, empreinte du commit epinglee)" });
+      results.push(ok("personnes", label, `${Math.round(buffer.length / 1024)} Ko, ${info.skins} squelette(s), ${info.animations} animation(s)`, buffer.length, { source: entry.page, license: entry.license, hash: sha256(buffer) }));
+    } catch (error) {
+      results.push({ group: "personnes", id: label, status: "ignore", detail: error.message, bytes: 0 });
+    }
+  }
+  if (items.length === 0) return [...results, failure("personnes", entry.id, "aucun personnage utilisable")];
+  context.licenses.set(safeJoin(folder, "LICENSE.txt"), [...(context.licenses.get(safeJoin(folder, "LICENSE.txt")) ?? []), ...items]);
+  context.write(safeJoin(folder, `LICENSE-${entry.id}.txt`), Buffer.from(`${entry.title} - ${entry.author}\nSource : ${entry.page} (commit ${entry.ref})\nLicence : ${ALLOWED_LICENSES[entry.license]}\n\n${licenseBody}`));
+  return results;
 }
 
 async function fetchUrl(entry, context) {
@@ -266,7 +286,7 @@ async function main() {
     console.error(`Manifeste invalide :\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     process.exit(2);
   }
-  const groups = GROUPE === "tous" ? GROUPS : [GROUPE];
+  const groups = GROUPE === "tous" ? DEFAULT_GROUPS : [GROUPE];
   if (!groups.every((group) => GROUPS.includes(group))) {
     console.error(`Groupe inconnu : ${GROUPE}`);
     process.exit(2);
@@ -287,7 +307,7 @@ async function main() {
         continue;
       }
       try {
-        const out = entry.source === "polyhaven-texture" ? [await fetchTexture(entry, context)] : entry.source === "polyhaven-model" ? await fetchModel(entry, context) : entry.source === "kenney" ? await fetchKenney(entry, context) : await fetchUrl(entry, context);
+        const out = entry.source === "polyhaven-texture" ? [await fetchTexture(entry, context)] : entry.source === "polyhaven-model" ? await fetchModel(entry, context) : entry.source === "github" ? await fetchGithub(entry, context) : await fetchUrl(entry, context);
         for (const result of out) {
           totalBytes += result.bytes;
           results.push(result);

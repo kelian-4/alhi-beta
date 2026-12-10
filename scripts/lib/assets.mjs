@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import path from "node:path";
 
-export const ALLOWED_HOSTS = ["api.polyhaven.com", "dl.polyhaven.org", "polyhaven.com", "kenney.nl", "raw.githubusercontent.com", "github.com", "objects.githubusercontent.com"];
+export const ALLOWED_HOSTS = ["api.polyhaven.com", "dl.polyhaven.org", "polyhaven.com", "raw.githubusercontent.com", "github.com"];
 export const ALLOWED_LICENSES = { "CC0-1.0": "Creative Commons Zero 1.0 (domaine public)", "CC-BY-4.0": "Creative Commons Attribution 4.0 International" };
 export const ALLOWED_DESTINATIONS = ["public/textures", "public/models/realiste", "public/models/personnes"];
 export const GROUPS = ["textures", "modeles", "personnes"];
-export const SOURCES = ["polyhaven-texture", "polyhaven-model", "kenney", "url"];
+export const SOURCES = ["polyhaven-texture", "polyhaven-model", "github", "url"];
+export const DEFAULT_GROUPS = ["textures", "modeles"];
 
 export function sha256(buffer) {
   return crypto.createHash("sha256").update(buffer).digest("hex");
@@ -69,14 +70,20 @@ export function validateManifest(manifest) {
       if (!SOURCES.includes(entry?.source)) problems.push(`${label} : source inconnue`);
       if (!ALLOWED_DESTINATIONS.some((dest) => entry?.destination === dest)) problems.push(`${label} : destination non autorisee`);
       if (entry?.source === "polyhaven-texture" || entry?.source === "polyhaven-model") {
-        if (entry.ids !== undefined && (!Array.isArray(entry.ids) || entry.ids.some((id) => !/^[a-z0-9_]{3,60}$/.test(id)))) problems.push(`${label} : liste d'identifiants invalide`);
+        if (entry.ids !== undefined && (!Array.isArray(entry.ids) || entry.ids.some((id) => !/^[A-Za-z0-9_]{3,60}$/.test(id)))) problems.push(`${label} : liste d'identifiants invalide`);
         if (!Array.isArray(entry.search) || entry.search.length === 0 || entry.search.some((term) => typeof term !== "string" || term.length < 3)) problems.push(`${label} : termes de recherche manquants`);
         if (entry.license !== "CC0-1.0") problems.push(`${label} : Poly Haven doit etre CC0-1.0`);
       }
-      if (entry?.source === "kenney") {
-        if (entry.license !== "CC0-1.0") problems.push(`${label} : Kenney doit etre CC0-1.0`);
+      if (entry?.source === "github") {
+        if (!/^(?!\.)[A-Za-z0-9_.-]+\/(?!\.)[A-Za-z0-9_.-]+$/.test(entry.repo ?? "")) problems.push(`${label} : depot invalide`);
+        if (!/^[0-9a-f]{40}$/.test(entry.ref ?? "")) problems.push(`${label} : l'empreinte du commit (40 caracteres) est obligatoire, pas une branche`);
+        const safeFile = (file) => typeof file === "string" && /^[A-Za-z0-9_./-]+$/.test(file) && !file.split("/").some((part) => part === ".." || part === "." || part === "");
+        if (!Array.isArray(entry.files) || entry.files.length === 0 || entry.files.length > 12 || !entry.files.every((file) => safeFile(file) && file.endsWith(".glb"))) problems.push(`${label} : liste de fichiers GLB invalide (1 a 12)`);
+        if (!safeFile(entry.licenseFile)) problems.push(`${label} : fichier de licence invalide`);
+        if (typeof entry.licenseMarker !== "string" || entry.licenseMarker.length < 3 || entry.licenseMarker.length > 60) problems.push(`${label} : texte de licence a verifier manquant`);
+        if (typeof entry.author !== "string" || entry.author === "" || typeof entry.title !== "string" || entry.title === "") problems.push(`${label} : titre et auteur obligatoires`);
         try {
-          assertHttps(entry.page, ["kenney.nl"]);
+          assertHttps(entry.page, ["github.com"]);
         } catch (error) {
           problems.push(`${label} : ${error.message}`);
         }
@@ -117,12 +124,6 @@ export function describeCandidates(candidates) {
   return candidates.map((item) => `${item.id} [${item.categories.join("/")}] ${item.downloads}`).join(" ; ");
 }
 
-export function anchorHints(html, limit = 8) {
-  const hints = [];
-  for (const match of html.matchAll(/(?:href|src|data-[a-z-]+)=["']([^"']{4,200})["']/gi)) if (/zip|download|media|file/i.test(match[1])) hints.push(match[1]);
-  return [...new Set(hints)].slice(0, limit);
-}
-
 export function pickModelFiles(files, resolution) {
   const entry = files?.gltf?.[resolution]?.gltf;
   if (!entry?.url) return null;
@@ -141,20 +142,10 @@ export function pickTextureFiles(files, resolution) {
   return { color, normal: map("nor_gl"), roughness: map("Rough") };
 }
 
-export function findZipLinks(html, base) {
-  const links = [];
-  for (const match of html.matchAll(/href=["']([^"']+\.zip)["']/gi)) {
-    try {
-      links.push(new URL(match[1], base).href);
-    } catch {
-      continue;
-    }
-  }
-  return [...new Set(links)];
-}
-
-export function pageSaysCc0(html) {
-  return /CC0|Creative Commons Zero|Creative Commons CC0/i.test(html);
+export function rawUrl(repo, ref, file) {
+  if (!/^(?!\.)[A-Za-z0-9_.-]+\/(?!\.)[A-Za-z0-9_.-]+$/.test(repo) || !/^[0-9a-f]{40}$/.test(ref)) throw new Error("depot ou empreinte invalide");
+  safeJoin("/racine", file);
+  return `https://raw.githubusercontent.com/${repo}/${ref}/${file.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 export function glbInfo(buffer) {

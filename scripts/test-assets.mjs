@@ -7,21 +7,20 @@ import { fileURLToPath } from "node:url";
 import { demandeFromEnv, outputLines, parseDemande } from "./lib/demande.mjs";
 import {
   ALLOWED_DESTINATIONS,
+  DEFAULT_GROUPS,
   ALLOWED_HOSTS,
   assertHttps,
   assertZipEntries,
   matchesTerm,
   budgetState,
   checkModel,
-  findZipLinks,
   glbInfo,
   licenseText,
   mergeLock,
-  pageSaysCc0,
-  anchorHints,
   describeCandidates,
   pickCandidates,
   pickModelFiles,
+  rawUrl,
   pickTextureFiles,
   rankPolyHaven,
   reportLine,
@@ -50,12 +49,26 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.ok(bad((m) => ((m.groups.textures[0].ids = ["../etc/passwd"]), m)).some((p) => p.includes("identifiants")));
   assert.ok(bad((m) => ((m.groups.textures[0].ids = "marble_01"), m)).some((p) => p.includes("identifiants")));
   assert.deepEqual(bad((m) => ((m.groups.textures[0].ids = ["marble_01", "beige_wall_001"]), m)), [], "une liste d'identifiants valide est acceptee");
-  assert.ok(bad((m) => ((m.groups.personnes[0].page = "http://kenney.nl/x"), m)).some((p) => p.includes("securisee")));
-  assert.ok(bad((m) => ((m.groups.personnes[0].page = "https://evil.example/x"), m)).some((p) => p.includes("autorise")));
+  const gh = (change) => bad((m) => (change(m.groups.personnes.find((e) => e.source === "github")), m));
+  assert.ok(gh((e) => (e.ref = "main")).some((p) => p.includes("empreinte")), "une branche mouvante est refusee");
+  assert.ok(gh((e) => (e.ref = "6B06065B84E0C363E6240922830FC1F3D36131C2")).some((p) => p.includes("empreinte")));
+  assert.ok(gh((e) => (e.repo = "pas-un-depot")).some((p) => p.includes("depot")));
+  assert.ok(gh((e) => (e.repo = "../evil")).some((p) => p.includes("depot")));
+  assert.ok(gh((e) => (e.files = [])).some((p) => p.includes("GLB")));
+  assert.ok(gh((e) => (e.files = ["../../etc/passwd.glb"])).some((p) => p.includes("GLB")));
+  assert.ok(gh((e) => (e.files = ["modelos/x.exe"])).some((p) => p.includes("GLB")));
+  assert.ok(gh((e) => (e.files = Array.from({ length: 13 }, (_, i) => `m/${i}.glb`))).some((p) => p.includes("GLB")));
+  assert.ok(gh((e) => (e.licenseFile = "../LICENSE")).some((p) => p.includes("licence")));
+  assert.ok(gh((e) => (e.licenseMarker = "")).some((p) => p.includes("licence")), "le texte de licence a verifier est obligatoire");
+  assert.ok(gh((e) => (e.author = "")).some((p) => p.includes("auteur")));
+  assert.ok(gh((e) => (e.page = "https://evil.example/x")).some((p) => p.includes("autorise")));
+  assert.ok(gh((e) => (e.page = "http://github.com/x")).some((p) => p.includes("securisee")));
+  assert.ok(gh((e) => (e.license = "MIT")).some((p) => p.includes("licence")));
   assert.ok(bad((m) => (delete m.groups.modeles, m)).some((p) => p.includes("modeles")));
   for (const group of Object.values(manifest.groups)) for (const entry of group) assert.ok(ALLOWED_DESTINATIONS.includes(entry.destination));
   const total = Object.values(manifest.groups).flat().length;
   assert.ok(total >= 12, `${total} entrees`);
+  assert.ok(!Object.values(manifest.groups).flat().some((e) => e.source === "kenney"), "plus de source impossible a automatiser");
   ok("manifeste : valide, et refuse version, budget, doublon, destination hors liste, licence interdite, source inconnue, identifiant piege, page non securisee ou d'un autre site");
 }
 
@@ -109,10 +122,6 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.equal(pickCandidates(list, { search: ["tree"], ids: ["bench_01", "tree_big_01", "tree_alpha"] }, 1).length, 1);
   assert.equal(describeCandidates(byId.slice(0, 2)), "bench_01 [furniture] 100 ; tree_big_01 [nature] 800");
   assert.equal(describeCandidates([]), "");
-  const hints = anchorHints('<a href="/media/kenney_x.zip">a</a><img src="/img/logo.png"><a data-download="/files/y.zip">b</a><a href="/media/kenney_x.zip">c</a>');
-  assert.deepEqual(hints, ["/media/kenney_x.zip", "/files/y.zip"], "indices de telechargement sans doublon ni image sans rapport");
-  assert.deepEqual(anchorHints("<p>rien</p>"), []);
-  assert.equal(anchorHints(Array.from({ length: 30 }, (_, i) => `<a href="/media/f${i}.zip">x</a>`).join("")).length, 8);
 
   const modelFiles = { gltf: { "1k": { gltf: { url: "https://dl.polyhaven.org/m.gltf", size: 10, include: { "m.bin": { url: "https://dl.polyhaven.org/m.bin", size: 5 }, "textures/d.jpg": { url: "https://dl.polyhaven.org/d.jpg" } } } } } };
   const picked = pickModelFiles(modelFiles, "1k");
@@ -130,12 +139,23 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
 }
 
 {
-  const html = '<a href="/media/pages/assets/x/abc/kenney_characters.zip">Download</a> <a href=\'https://kenney.nl/media/other.ZIP\'>x</a> <a href="/page.html">p</a> <a href="/media/pages/assets/x/abc/kenney_characters.zip">again</a>';
-  assert.deepEqual(findZipLinks(html, "https://kenney.nl/assets/animated-characters-1"), ["https://kenney.nl/media/pages/assets/x/abc/kenney_characters.zip", "https://kenney.nl/media/other.ZIP"]);
-  assert.deepEqual(findZipLinks("<p>rien</p>", "https://kenney.nl/"), []);
-  assert.ok(pageSaysCc0("License: Creative Commons CC0") && pageSaysCc0("cc0") && pageSaysCc0("Creative Commons Zero"));
-  assert.ok(!pageSaysCc0("License: Creative Commons BY 4.0 all rights reserved"));
-  ok("Kenney : liens de telechargement extraits sans doublon, licence CC0 exigee sur la page");
+  assert.equal(rawUrl("kayquer/scitizia-pessoas-64", "6b06065b84e0c363e6240922830fc1f3d36131c2", "modelos/marta.glb"), "https://raw.githubusercontent.com/kayquer/scitizia-pessoas-64/6b06065b84e0c363e6240922830fc1f3d36131c2/modelos/marta.glb");
+  assert.equal(rawUrl("a/b", "0".repeat(40), "dossier/mon fichier.glb"), `https://raw.githubusercontent.com/a/b/${"0".repeat(40)}/dossier/mon%20fichier.glb`, "les espaces sont encodes");
+  assert.throws(() => rawUrl("a/b", "main", "x.glb"), /empreinte/, "une branche n'est pas acceptee : seul un commit immuable");
+  assert.throws(() => rawUrl("a/b", "0".repeat(39), "x.glb"));
+  assert.throws(() => rawUrl("../b", "0".repeat(40), "x.glb"));
+  assert.throws(() => rawUrl("a", "0".repeat(40), "x.glb"));
+  assert.throws(() => rawUrl("a/..", "0".repeat(40), "x.glb"));
+  assert.throws(() => rawUrl(".hidden/b", "0".repeat(40), "x.glb"));
+  assert.throws(() => rawUrl("a/b", "0".repeat(40), "../../x.glb"));
+  assert.throws(() => rawUrl("a/b", "0".repeat(40), "/etc/passwd"));
+  assert.ok(rawUrl("a/b", "0".repeat(40), "m.glb").startsWith("https://raw.githubusercontent.com/"));
+  assert.doesNotThrow(() => assertHttps(rawUrl("a/b", "0".repeat(40), "m.glb")));
+  const people = manifest.groups.personnes.find((e) => e.source === "github");
+  assert.equal(people.ref.length, 40);
+  assert.ok(people.files.length <= 12 && people.files.every((f) => f.startsWith("modelos/") && f.endsWith(".glb")));
+  assert.ok(!DEFAULT_GROUPS.includes("personnes") && DEFAULT_GROUPS.includes("textures") && DEFAULT_GROUPS.includes("modeles"), "les personnages ne se telechargent que sur demande explicite");
+  ok("fichiers GitHub : adresse brute reconstruite avec encodage, commit immuable obligatoire (pas de branche), depot et chemins verifies, personnages hors du groupe par defaut");
 }
 
 {
@@ -195,7 +215,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     fs.mkdirSync(path.join(root, "assets"));
     const m = manifestOverride ?? { ...manifest, groups: { textures: [], modeles: [], personnes: manifest.groups.personnes.filter((e) => e.source === "url") } };
     fs.writeFileSync(path.join(root, "assets", "manifest.json"), JSON.stringify(m));
-    const result = spawnSync(process.execPath, [path.join(PROJECT, "scripts", "fetch-assets.mjs")], { env: { PATH: process.env.PATH, RACINE: root, GROUPE: "tous", ...env }, encoding: "utf8", timeout: 60000 });
+    const result = spawnSync(process.execPath, [path.join(PROJECT, "scripts", "fetch-assets.mjs")], { env: { PATH: process.env.PATH, RACINE: root, GROUPE: "personnes", ...env }, encoding: "utf8", timeout: 60000 });
     const files = [];
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : files.push(path.relative(root, path.join(dir, e.name)))));
     walk(root);
@@ -225,13 +245,22 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     assert.ok(!result.files.some((f) => f.startsWith("public")), "un echec n'ecrit aucune ressource");
   }
   const source = fs.readFileSync(path.join(PROJECT, "scripts", "fetch-assets.mjs"), "utf8");
-  for (const name of ["fetchTexture", "fetchModel", "fetchKenney"]) {
+  for (const name of ["fetchTexture", "fetchModel", "fetchGithub"]) {
     const body = source.slice(source.indexOf(`async function ${name}(`), source.indexOf("\nasync function ", source.indexOf(`async function ${name}(`) + 10));
     const stop = body.indexOf("if (RECHERCHE)");
     assert.ok(stop > 0, `${name} gere le mode recherche`);
     const before = body.slice(0, stop);
     assert.ok(!/download\(/.test(before.replace(/await download\(entry\.page[^\n]*\n/, "")) && !before.includes("/files/") && !before.includes("sharp("), `${name} ne telecharge ni ne convertit rien avant de sortir en mode recherche`);
   }
+  const github = source.slice(source.indexOf("async function fetchGithub("), source.indexOf("\nasync function ", source.indexOf("async function fetchGithub(") + 10));
+  assert.ok(github.indexOf("licenseBody.includes(entry.licenseMarker)") > 0 && github.indexOf("licenseBody.includes(entry.licenseMarker)") < github.indexOf("for (const file of entry.files)"), "la licence du depot est verifiee avant de copier le moindre fichier");
+  assert.ok(/needSkin: true, needAnimation: true/.test(github), "un personnage sans squelette ni animation est refuse");
+  assert.ok(/rawUrl\(entry\.repo, entry\.ref,/.test(github) && !/entry\.ref\s*\|\|/.test(github) && !/"main"|'main'|HEAD/.test(github), "toujours le commit epingle, jamais une branche");
+  assert.ok(/GROUPE === "tous" \? DEFAULT_GROUPS : \[GROUPE\]/.test(source), "le groupe par defaut exclut les personnages");
+  assert.ok(/context\.write\(safeJoin\(folder, `LICENSE-\$\{entry\.id\}\.txt`\), Buffer\.from\([^;]*\$\{licenseBody\}/.test(github), "le texte integral de la licence est copie a cote des fichiers");
+  const byDefault = run({ GROUPE: "tous" });
+  assert.equal(byDefault.status, 0, byDefault.out);
+  assert.ok(!byDefault.report.includes("personnes/") && byDefault.report.includes("Groupe : tous"), "le groupe par defaut ne touche pas aux personnages");
   const search = run({ RECHERCHE: "true" });
   assert.equal(search.status, 0, search.out);
   assert.deepEqual(search.files, ["assets/manifest.json", "assets/recherche.md"], "en mode recherche : seulement le fichier de resultats, ni rapport de telechargement ni verrou ni ressource");
@@ -273,7 +302,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   const chosen = Object.values(manifest.groups).flat().filter((e) => e.ids);
   assert.ok(chosen.length >= 8 && chosen.every((e) => e.ids.length >= 1 && e.ids.length <= 4), "identifiants choisis dans le manifeste");
   assert.doesNotThrow(() => parseDemande(stored), "le fichier de demande du depot est valide");
-  assert.equal(stored.ecrire, false, "le depot est livre avec un essai sans ecriture");
+  assert.ok(Number.isInteger(stored.numero) && stored.numero >= 1 && !(stored.ecrire && stored.recherche), "le numero de demande est present (il force un nouveau lancement)");
   assert.equal(demandeFromEnv({ INPUT_RECHERCHE: "true" }).recherche, true);
   assert.equal(demandeFromEnv({ INPUT_RECHERCHE: "false" }).recherche, false);
   assert.throws(() => demandeFromEnv({ INPUT_RECHERCHE: "true", INPUT_ECRIRE: "true" }), /ensemble/);
