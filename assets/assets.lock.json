@@ -1,0 +1,74 @@
+{
+  "textures/platre-mur": {
+    "source": "https://polyhaven.com/a/white_plaster_02",
+    "license": "CC0-1.0",
+    "bytes": 555748,
+    "sha256": "af59254fe906f7af2cf399c79129c7aeab30eb4f5699b77d119a5c4e37fcc5d4"
+  },
+  "textures/marbre-sol": {
+    "source": "https://polyhaven.com/a/marble_01",
+    "license": "CC0-1.0",
+    "bytes": 82618,
+    "sha256": "c56712d3f562d789d8d4f99e3480e088acc868fc5bdc22e3276e1b4dec4f5c35"
+  },
+  "textures/carreaux": {
+    "source": "https://polyhaven.com/a/floor_tiles_06",
+    "license": "CC0-1.0",
+    "bytes": 96474,
+    "sha256": "907d94000d5d528c480dadbd9eb64b8b492ade163886f9636df12ee67dc7077c"
+  },
+  "textures/ecorce": {
+    "source": "https://polyhaven.com/a/bark_brown_02",
+    "license": "CC0-1.0",
+    "bytes": 771776,
+    "sha256": "63f2e72146386477f2ad82824757f2fd9994b1ea6cd89e9ad6d2ae7266dc99a1"
+  },
+  "textures/herbe": {
+    "source": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0-1.0",
+    "bytes": 1003934,
+    "sha256": "a443e01780a446de461e3a730df3d57cf4f513c20b7fe318dda617c4e0462343"
+  },
+  "textures/dalles": {
+    "source": "https://polyhaven.com/a/precast_stone_paving",
+    "license": "CC0-1.0",
+    "bytes": 316036,
+    "sha256": "4b1520fac4926674822a4a67274243afd43336d721dc86c2723bbc1d70f166f6"
+  },
+  "textures/parquet": {
+    "source": "https://polyhaven.com/a/herringbone_parquet",
+    "license": "CC0-1.0",
+    "bytes": 240540,
+    "sha256": "36c902863f44edc3220b90183a60f1282341e452486e8439044d185adb73088f"
+  },
+  "modeles/banc-1": {
+    "source": "https://polyhaven.com/a/painted_wooden_bench",
+    "license": "CC0-1.0",
+    "bytes": 276280,
+    "sha256": "9f7fa3d06fa44bb32ffddf3a9c223069cf8848f01020b1d2cd8fc1045f191db7"
+  },
+  "modeles/lampadaire-1": {
+    "source": "https://polyhaven.com/a/street_lamp_02",
+    "license": "CC0-1.0",
+    "bytes": 695040,
+    "sha256": "ccff5f3a3ba437379294622d7033f7990c69262e4036722a80ec7d214ac3ec75"
+  },
+  "modeles/chaise-1": {
+    "source": "https://polyhaven.com/a/WoodenChair_01",
+    "license": "CC0-1.0",
+    "bytes": 794048,
+    "sha256": "6cf0cb812fbb7347d55ae70a304ff30aa9351b2fc250674d27f6cd81126f2b6f"
+  },
+  "modeles/chaise-2": {
+    "source": "https://polyhaven.com/a/painted_wooden_chair_01",
+    "license": "CC0-1.0",
+    "bytes": 227060,
+    "sha256": "c236ae946cd82bdd2c6e227bb89812dd740d1321a9e6f3026b4362bfb4791dcb"
+  },
+  "modeles/buisson-1": {
+    "source": "https://polyhaven.com/a/shrub_04",
+    "license": "CC0-1.0",
+    "bytes": 889592,
+    "sha256": "846dc663e6da91e23b90d126a79a9f9dd9bf422a05f76d119f4718f6ffb0f7ca"
+  }
+}

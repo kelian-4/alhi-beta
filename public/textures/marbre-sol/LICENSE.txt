@@ -1,0 +1,7 @@
+Ressources libres telechargees automatiquement par scripts/fetch-assets.mjs.
+
+Marble 01 (marble_01)
+  Auteur : Rob Tuytel
+  Source : https://polyhaven.com/a/marble_01
+  Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
+  Modifications : redimensionne a 1024 px au maximum et converti en WebP
