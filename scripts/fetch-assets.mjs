@@ -20,6 +20,7 @@ import {
   mergeLock,
   pickCandidates,
   rawUrl,
+  textureMeta,
   pickModelFiles,
   pickTextureFiles,
   reportLine,
@@ -147,6 +148,7 @@ async function fetchTexture(entry, context) {
     total += output.length;
     written.push(name);
   }
+  context.write(safeJoin(folder, "meta.json"), Buffer.from(`${JSON.stringify(textureMeta(pick))}\n`));
   context.write(
     safeJoin(folder, "LICENSE.txt"),
     Buffer.from(licenseText([{ title: `${pick.name} (${pick.id})`, authors: pick.authors, source: `https://polyhaven.com/a/${pick.id}`, license: entry.license, changes: `redimensionne a ${px} px au maximum et converti en WebP` }])),

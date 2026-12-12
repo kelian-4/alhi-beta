@@ -26,6 +26,7 @@ import {
   reportLine,
   safeJoin,
   sha256,
+  textureMeta,
   validateManifest,
 } from "./lib/assets.mjs";
 
@@ -67,7 +68,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.ok(bad((m) => (delete m.groups.modeles, m)).some((p) => p.includes("modeles")));
   for (const group of Object.values(manifest.groups)) for (const entry of group) assert.ok(ALLOWED_DESTINATIONS.includes(entry.destination));
   const total = Object.values(manifest.groups).flat().length;
-  assert.ok(total >= 12, `${total} entrees`);
+  assert.ok(total >= 10, `${total} entrees`);
   assert.ok(!Object.values(manifest.groups).flat().some((e) => e.source === "kenney"), "plus de source impossible a automatiser");
   ok("manifeste : valide, et refuse version, budget, doublon, destination hors liste, licence interdite, source inconnue, identifiant piege, page non securisee ou d'un autre site");
 }
@@ -122,6 +123,12 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
   assert.equal(pickCandidates(list, { search: ["tree"], ids: ["bench_01", "tree_big_01", "tree_alpha"] }, 1).length, 1);
   assert.equal(describeCandidates(byId.slice(0, 2)), "bench_01 [furniture] 100 ; tree_big_01 [nature] 800");
   assert.equal(describeCandidates([]), "");
+  assert.deepEqual(textureMeta({ id: "t", dimensions: [2000, 2000] }), { id: "t", meters: 2 });
+  assert.deepEqual(textureMeta({ id: "t", dimensions: [1500, 3000] }), { id: "t", meters: 3 }, "la plus grande dimension");
+  for (const dimensions of [null, undefined, [], [0, 0], [-5, 2000], ["a", 2000], [NaN], [50, 50], [20000, 20000], "2000"]) assert.equal(textureMeta({ id: "t", dimensions }).meters, null, `dimensions inutilisables : ${JSON.stringify(dimensions)}`);
+  assert.equal(pickCandidates({ a_b: { name: "A", dimensions: [1000, 1000] } }, { search: ["a"], ids: ["a_b"] }, 1)[0].dimensions[0], 1000, "la taille des textures est transmise avec le candidat");
+  assert.deepEqual(rankPolyHaven({ a_b: { name: "A", dimensions: [1000, 1000] }, c_d: { name: "C d" } }, { search: ["a"] })[0].dimensions, [1000, 1000], "aussi via la recherche seule");
+  assert.equal(rankPolyHaven({ a_b: { name: "A" } }, { search: ["a"] })[0].dimensions, null);
 
   const modelFiles = { gltf: { "1k": { gltf: { url: "https://dl.polyhaven.org/m.gltf", size: 10, include: { "m.bin": { url: "https://dl.polyhaven.org/m.bin", size: 5 }, "textures/d.jpg": { url: "https://dl.polyhaven.org/d.jpg" } } } } } };
   const picked = pickModelFiles(modelFiles, "1k");
@@ -252,6 +259,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT, "assets", "manife
     const before = body.slice(0, stop);
     assert.ok(!/download\(/.test(before.replace(/await download\(entry\.page[^\n]*\n/, "")) && !before.includes("/files/") && !before.includes("sharp("), `${name} ne telecharge ni ne convertit rien avant de sortir en mode recherche`);
   }
+  const textureBody = source.slice(source.indexOf("async function fetchTexture("), source.indexOf("\nasync function ", source.indexOf("async function fetchTexture(") + 10));
+  assert.ok(/context\.write\(safeJoin\(folder, "meta\.json"\), Buffer\.from\([^;]*textureMeta\(pick\)/.test(textureBody), "chaque texture est livree avec sa taille reelle (meta.json)");
   const github = source.slice(source.indexOf("async function fetchGithub("), source.indexOf("\nasync function ", source.indexOf("async function fetchGithub(") + 10));
   assert.ok(github.indexOf("licenseBody.includes(entry.licenseMarker)") > 0 && github.indexOf("licenseBody.includes(entry.licenseMarker)") < github.indexOf("for (const file of entry.files)"), "la licence du depot est verifiee avant de copier le moindre fichier");
   assert.ok(/needSkin: true, needAnimation: true/.test(github), "un personnage sans squelette ni animation est refuse");

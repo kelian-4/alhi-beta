@@ -107,17 +107,23 @@ export function rankPolyHaven(list, { search, exclude = [], limit = 1 }) {
     .filter(({ haystack }) => search.every((term) => matchesTerm(haystack, term)) && !exclude.some((term) => matchesTerm(haystack, term)))
     .sort((a, b) => (b.info?.download_count ?? 0) - (a.info?.download_count ?? 0) || a.id.localeCompare(b.id))
     .slice(0, limit)
-    .map(({ id, info }) => ({ id, name: info?.name ?? id, authors: Object.keys(info?.authors ?? {}), downloads: info?.download_count ?? 0, categories: info?.categories ?? [] }));
+    .map(({ id, info }) => ({ id, name: info?.name ?? id, authors: Object.keys(info?.authors ?? {}), downloads: info?.download_count ?? 0, categories: info?.categories ?? [], dimensions: info?.dimensions ?? null }));
 }
 
 export function pickCandidates(list, entry, limit) {
   const chosen = [];
   for (const id of entry.ids ?? []) {
     const info = list?.[id];
-    if (info && !chosen.some((item) => item.id === id)) chosen.push({ id, name: info.name ?? id, authors: Object.keys(info.authors ?? {}), downloads: info.download_count ?? 0, categories: info.categories ?? [] });
+    if (info && !chosen.some((item) => item.id === id)) chosen.push({ id, name: info.name ?? id, authors: Object.keys(info.authors ?? {}), downloads: info.download_count ?? 0, categories: info.categories ?? [], dimensions: info.dimensions ?? null });
   }
   for (const item of rankPolyHaven(list, { search: entry.search, exclude: entry.exclude, limit: limit + chosen.length })) if (!chosen.some((other) => other.id === item.id)) chosen.push(item);
   return chosen.slice(0, limit);
+}
+
+export function textureMeta(pick) {
+  const raw = Array.isArray(pick.dimensions) ? pick.dimensions : [];
+  const meters = raw.length > 0 && raw.every((value) => Number.isFinite(value) && value > 0) ? Math.round((Math.max(...raw) / 1000) * 1000) / 1000 : null;
+  return { id: pick.id, meters: meters !== null && meters >= 0.1 && meters <= 8 ? meters : null };
 }
 
 export function describeCandidates(candidates) {
