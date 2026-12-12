@@ -6,26 +6,8 @@ banc-1 : Painted Wooden Bench (painted_wooden_bench)
   Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
   Modifications : converti en GLB, textures reduites a 1024 px en WebP, donnees inutiles supprimees
 
-lampadaire-1 : Street Lamp 02 (street_lamp_02)
-  Auteur : Josh Dean
-  Source : https://polyhaven.com/a/street_lamp_02
-  Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
-  Modifications : converti en GLB, textures reduites a 1024 px en WebP, donnees inutiles supprimees
-
-chaise-1 : Wooden Chair 01 (WoodenChair_01)
-  Auteur : Jake Mobley
-  Source : https://polyhaven.com/a/WoodenChair_01
-  Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
-  Modifications : converti en GLB, textures reduites a 1024 px en WebP, donnees inutiles supprimees
-
-chaise-2 : Painted Wooden Chair 01 (painted_wooden_chair_01)
+chaise-1 : Painted Wooden Chair 01 (painted_wooden_chair_01)
   Auteur : Kuutti Siitonen
   Source : https://polyhaven.com/a/painted_wooden_chair_01
-  Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
-  Modifications : converti en GLB, textures reduites a 1024 px en WebP, donnees inutiles supprimees
-
-buisson-1 : Shrub 04 (shrub_04)
-  Auteur : Rico Cilliers
-  Source : https://polyhaven.com/a/shrub_04
   Licence : Creative Commons Zero 1.0 (domaine public) (CC0-1.0)
   Modifications : converti en GLB, textures reduites a 1024 px en WebP, donnees inutiles supprimees

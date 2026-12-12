@@ -46,5 +46,11 @@
     "license": "CC0-1.0",
     "bytes": 276280,
     "sha256": "9f7fa3d06fa44bb32ffddf3a9c223069cf8848f01020b1d2cd8fc1045f191db7"
+  },
+  "modeles/chaise-1": {
+    "source": "https://polyhaven.com/a/painted_wooden_chair_01",
+    "license": "CC0-1.0",
+    "bytes": 227060,
+    "sha256": "c236ae946cd82bdd2c6e227bb89812dd740d1321a9e6f3026b4362bfb4791dcb"
   }
 }
